@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: EUPL-1.2 */
+/* The sample's own look: the package ships no stylesheet, the host styles its classes. */
+body { font-family: system-ui, sans-serif; margin: 0; }
+.sample-header { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 1rem; background: #eef1f5; }
+.sample-user-menu { position: relative; }
+.sample-user-menu nav { position: absolute; right: 0; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.5rem; background: #fff; border: 1px solid #ccd; min-width: 12rem; z-index: 10; }
+.sample-main { padding: 1rem; }
+.lyra-bug-report { max-width: 40rem; border: 1px solid #99a; border-radius: 6px; }
+.lyra-bug-report img { max-width: 100%; height: auto; border: 1px solid #ccd; }
+.lyra-bug-report::backdrop { background: rgb(0 0 0 / 0.4); }
+.lyra-bug-report__actions { display: flex; gap: 0.5rem; }

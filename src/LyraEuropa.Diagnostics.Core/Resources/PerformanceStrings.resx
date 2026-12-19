@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Title" xml:space="preserve"><value>Performances du site</value></data>
+  <data name="Window" xml:space="preserve"><value>Mesures : {0}, depuis le {1} (UTC).</value></data>
+  <data name="WindowScope" xml:space="preserve"><value>Mesures conservées en mémoire, remises à zéro au redémarrage de l'application.</value></data>
+  <data name="Truncated" xml:space="preserve"><value>Plafond atteint : les mesures les plus anciennes ne comptent plus dans ces centiles (la liste des appels les plus lents n'est pas concernée).</value></data>
+  <data name="NoSamples" xml:space="preserve"><value>Aucune mesure pour l'instant.</value></data>
+  <data name="Slowest" xml:space="preserve"><value>Appels les plus lents</value></data>
+  <data name="SlowestScope" xml:space="preserve"><value>Depuis le {0} (UTC), les plus lents d'abord.</value></data>
+  <data name="ByRoute" xml:space="preserve"><value>Par route</value></data>
+  <data name="Duration" xml:space="preserve"><value>Durée</value></data>
+  <data name="Method" xml:space="preserve"><value>Méthode</value></data>
+  <data name="Route" xml:space="preserve"><value>Route</value></data>
+  <data name="Status" xml:space="preserve"><value>Statut</value></data>
+  <data name="Date" xml:space="preserve"><value>Date (UTC)</value></data>
+  <data name="Calls" xml:space="preserve"><value>Appels</value></data>
+  <data name="P50" xml:space="preserve"><value>Médiane</value></data>
+  <data name="P95" xml:space="preserve"><value>95e centile</value></data>
+  <data name="P99" xml:space="preserve"><value>99e centile</value></data>
+  <data name="Max" xml:space="preserve"><value>Maximum</value></data>
+  <data name="FewCalls" xml:space="preserve"><value>En petit : un centile égal au maximum, car la route compte trop peu d'appels pour les distinguer (moins de 20 pour le 95e, moins de 100 pour le 99e).</value></data>
+  <data name="Operation" xml:space="preserve"><value>Opération</value></data>
+  <data name="Succeeded" xml:space="preserve"><value>Réussie</value></data>
+  <data name="Failed" xml:space="preserve"><value>Échouée</value></data>
+  <data name="Refresh" xml:space="preserve"><value>Actualiser</value></data>
+</root>

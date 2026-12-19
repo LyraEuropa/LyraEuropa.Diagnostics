@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="MenuItem" xml:space="preserve"><value>Report a bug</value></data>
+  <data name="DialogTitle" xml:space="preserve"><value>Report a bug</value></data>
+  <data name="Capturing" xml:space="preserve"><value>Capturing the page…</value></data>
+  <data name="ScreenshotLabel" xml:space="preserve"><value>Page screenshot</value></data>
+  <data name="ScreenshotAlt" xml:space="preserve"><value>Screenshot of the page when the report was opened</value></data>
+  <data name="ScreenshotSize" xml:space="preserve"><value>{0} × {1} px, {2} KB</value></data>
+  <data name="ScreenshotMasked" xml:space="preserve"><value>Passwords and areas marked private are masked.</value></data>
+  <data name="RemoveScreenshot" xml:space="preserve"><value>Remove the screenshot</value></data>
+  <data name="ScreenshotRemoved" xml:space="preserve"><value>The screenshot will not be sent.</value></data>
+  <data name="ScreenshotFailed" xml:space="preserve"><value>Screenshot unavailable: {0}. The report is sent without one.</value></data>
+  <data name="DescriptionLabel" xml:space="preserve"><value>What happened?</value></data>
+  <data name="DictateStart" xml:space="preserve"><value>Dictate</value></data>
+  <data name="DictateStop" xml:space="preserve"><value>Stop dictating</value></data>
+  <data name="Dictating" xml:space="preserve"><value>Listening…</value></data>
+  <data name="DictationUnavailable" xml:space="preserve"><value>Voice dictation is not available in this browser: describe the bug in writing.</value></data>
+  <data name="DictationError" xml:space="preserve"><value>Dictation stopped: {0}</value></data>
+  <data name="DictationNotice" xml:space="preserve"><value>Dictation uses the browser&apos;s speech recognition, which may send the audio to its vendor&apos;s service.</value></data>
+  <data name="TranscriptLabel" xml:space="preserve"><value>Transcript</value></data>
+  <data name="Attached" xml:space="preserve"><value>Attached automatically: page address, version, browser, recent errors and failed calls. Never your passwords, cookies or form entries.</value></data>
+  <data name="Send" xml:space="preserve"><value>Send</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Sending" xml:space="preserve"><value>Sending…</value></data>
+  <data name="Sent" xml:space="preserve"><value>Thank you, the report is saved.</value></data>
+  <data name="DescriptionRequired" xml:space="preserve"><value>Describe the bug in writing or by voice.</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>Sending failed ({0}). Try again.</value></data>
+  <data name="SentWithoutScreenshot" xml:space="preserve"><value>Thank you, the report is saved, without the screenshot: it was larger than the server accepts.</value></data>
+  <data name="SignInRequired" xml:space="preserve"><value>Sign in to report a bug: the server only accepts reports from signed-in users.</value></data>
+  <data name="BugsTitle" xml:space="preserve"><value>Bug reports</value></data>
+  <data name="BugsScope" xml:space="preserve"><value>The reports sent by the application&apos;s users. Times in UTC.</value></data>
+  <data name="StatusFilter" xml:space="preserve"><value>Status</value></data>
+  <data name="StatusAll" xml:space="preserve"><value>All</value></data>
+  <data name="StatusOpen" xml:space="preserve"><value>Open</value></data>
+  <data name="StatusClosed" xml:space="preserve"><value>Closed</value></data>
+  <data name="Filter" xml:space="preserve"><value>Filter</value></data>
+  <data name="Received" xml:space="preserve"><value>Received</value></data>
+  <data name="User" xml:space="preserve"><value>User</value></data>
+  <data name="Page" xml:space="preserve"><value>Page</value></data>
+  <data name="Description" xml:space="preserve"><value>Description</value></data>
+  <data name="Screenshot" xml:space="preserve"><value>Screenshot</value></data>
+  <data name="Status" xml:space="preserve"><value>Status</value></data>
+  <data name="Forwarding" xml:space="preserve"><value>Central collector</value></data>
+  <data name="ForwardNotConfigured" xml:space="preserve"><value>Not configured</value></data>
+  <data name="ForwardPending" xml:space="preserve"><value>Pending</value></data>
+  <data name="ForwardSent" xml:space="preserve"><value>Sent</value></data>
+  <data name="ForwardFailed" xml:space="preserve"><value>Refused</value></data>
+  <data name="Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="No" xml:space="preserve"><value>No</value></data>
+  <data name="View" xml:space="preserve"><value>View</value></data>
+  <data name="NoReport" xml:space="preserve"><value>No report.</value></data>
+  <data name="BackToList" xml:space="preserve"><value>Back to the list</value></data>
+  <data name="DetailTitle" xml:space="preserve"><value>Report of {0}</value></data>
+  <data name="Context" xml:space="preserve"><value>Context</value></data>
+  <data name="Application" xml:space="preserve"><value>Application</value></data>
+  <data name="Version" xml:space="preserve"><value>Version</value></data>
+  <data name="Environment" xml:space="preserve"><value>Environment</value></data>
+  <data name="Roles" xml:space="preserve"><value>Roles</value></data>
+  <data name="Identifier" xml:space="preserve"><value>Identifier</value></data>
+  <data name="VoiceTranscript" xml:space="preserve"><value>Voice transcript</value></data>
+  <data name="NoScreenshot" xml:space="preserve"><value>No screenshot.</value></data>
+  <data name="JsState" xml:space="preserve"><value>Browser state</value></data>
+  <data name="DotnetState" xml:space="preserve"><value>Server state</value></data>
+  <data name="SetStatus" xml:space="preserve"><value>Change the status</value></data>
+  <data name="Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Attempts" xml:space="preserve"><value>Attempts</value></data>
+  <data name="NextAttempt" xml:space="preserve"><value>Next attempt</value></data>
+  <data name="LastError" xml:space="preserve"><value>Last error</value></data>
+  <data name="RemoteId" xml:space="preserve"><value>Collector id</value></data>
+  <data name="StatusSaved" xml:space="preserve"><value>Status saved.</value></data>
+  <data name="Utc" xml:space="preserve"><value>UTC</value></data>
+</root>

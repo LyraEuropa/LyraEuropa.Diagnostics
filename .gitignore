@@ -1,0 +1,22 @@
+bin/
+obj/
+artifacts/
+.vs/
+.idea/
+*.user
+*.suo
+TestResults/
+coverage/
+*.nupkg
+*.snupkg
+
+.ylaunch.local
+
+# Local rule-checker settings, not part of the published repository
+/.config/verify-rules.json
+
+# Temporary worktree folders
+.worktrees/
+
+# Local planning files, never published
+/docs/plans/

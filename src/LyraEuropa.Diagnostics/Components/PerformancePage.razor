@@ -1,0 +1,21 @@
+@* SPDX-License-Identifier: EUPL-1.2 *@
+@namespace LyraEuropa.Diagnostics.Components
+@* The page MapLyraPerformance answers with: a complete HTML document, no stylesheet, no script, the figures of
+   LyraPerformanceView in semantic HTML without a single class or style. The page is rendered statically, once per
+   request; reloading it reads the figures again. A host that wants its own look places LyraPerformanceView in its
+   own page, or renders RequestPerformanceRecorder.Summarize() itself. *@
+<!DOCTYPE html>
+<html lang="@Language">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>@L["Title"]</title>
+</head>
+<body>
+    <main>
+        <h1>@L["Title"]</h1>
+        <LyraPerformanceView />
+    </main>
+</body>
+</html>

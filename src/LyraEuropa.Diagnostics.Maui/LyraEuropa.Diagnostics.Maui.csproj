@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Windows only: the maui-windows workload is the only MAUI workload the machine and CI install, so no
+         other platform can be built or proved yet. Directory.Build.props sets the library targets; this package
+         replaces them. -->
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <UseMaui>true</UseMaui>
+    <!-- Every public member carries an XML doc (CS1591 is an error under TreatWarningsAsErrors). -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RootNamespace>LyraEuropa.Diagnostics.Maui</RootNamespace>
+    <PackageId>LyraEuropa.Diagnostics.Maui</PackageId>
+    <Description>The .NET MAUI Blazor Hybrid integration of LyraEuropa.Diagnostics (Windows): one registration call that writes the application's logs to files in its data folder, reads them back, starts the in-process performance recorder at application start (a MAUI host runs no hosted service) and exports log files through the system save dialog. The performance and logs views come from LyraEuropa.Diagnostics.Core.</Description>
+    <PackageTags>maui;blazor;hybrid;performance;diagnostics;logs;logging;serilog;clef;eupl</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Central package management turns off the SDK's implicit MAUI references: this one is explicit, and
+         versioned in Directory.Packages.props. -->
+    <PackageReference Include="Microsoft.Maui.Controls" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LyraEuropa.Diagnostics.Core\LyraEuropa.Diagnostics.Core.csproj" />
+  </ItemGroup>
+</Project>

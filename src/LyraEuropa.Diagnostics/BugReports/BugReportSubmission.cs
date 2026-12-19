@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: EUPL-1.2
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Options;
+
+namespace LyraEuropa.Diagnostics.BugReports;
+
+/// <summary>
+/// Receives a report from the dialog: <c>multipart/form-data</c> with a <c>report</c> part (JSON: <c>reportId</c>,
+/// <c>description</c>, <c>voiceTranscript</c>, <c>page</c>, <c>jsState</c>) and an optional <c>screenshot</c> part (PNG),
+/// plus the <c>X-Lyra-Bug-Report</c> header (a request a cross-site form cannot send), from a signed-in user the host's
+/// policy accepts (see <see cref="BugReportSubmitAuthorization"/>: 401 signed out, never a redirect; 403 refused). The
+/// server adds its own state,
+/// redacts everything, stores the report and wakes the outbox. Answers 201 <c>{id}</c>, 200 <c>{id}</c> for a report id
+/// already stored, 400 for an invalid report, 413 above the size limits (announced or found while reading a chunked body), 415 for a body that is not multipart or a
+/// screenshot that is not a PNG.
+/// </summary>
+internal sealed class BugReportSubmission(
+    IBugReportStore store,
+    BugReportServerState serverState,
+    BugReportForwarder forwarder,
+    IOptions<BugReportOptions> options,
+    TimeProvider time)
+{
+    /// <summary>The header the dialog sends with every report.</summary>
+    public const string MarkerHeader = "X-Lyra-Bug-Report";
+
+    private const int MaxDescription = 10_000;
+    private const int MaxTitle = 500;
+    private const int MaxUrl = 4_000;
+    private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    /// <summary>Handles one POST.</summary>
+    public async Task<IResult> HandleAsync(HttpContext context)
+    {
+        var limits = options.Value;
+        var maxBody = limits.MaxReportBytes + limits.MaxScreenshotBytes + 65_536;
+        if (await BugReportSubmitAuthorization.RefusalAsync(context, limits.SubmitPolicy) is { } refused)
+            return refused;
+        if (Refusal(context, maxBody) is { } refusal)
+            return refusal;
+
+        IFormCollection form;
+        try
+        {
+            // A body without a Content-Length (chunked) is counted as it is read and refused with 413 past the limit.
+            context.Request.Body = new BugReportBodyLimit(context.Request.Body, maxBody);
+            form = await context.Request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = maxBody }, context.RequestAborted);
+        }
+        catch (BugReportBodyTooLargeException)
+        {
+            return TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException && !context.RequestAborted.IsCancellationRequested)
+        {
+            // A malformed multipart body.
+            return TypedResults.BadRequest();
+        }
+        var reportBytes = await ReportBytesAsync(form, context.RequestAborted);
+        if (reportBytes is null)
+            return TypedResults.BadRequest();
+        if (reportBytes.LongLength > limits.MaxReportBytes)
+            return TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge);
+        if (Parse(reportBytes) is not { } draft)
+            return TypedResults.BadRequest();
+
+        byte[]? screenshot = null;
+        if (form.Files.GetFile("screenshot") is { } file)
+        {
+            if (file.Length > limits.MaxScreenshotBytes)
+                return TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            screenshot = await ReadAsync(file, context.RequestAborted);
+            if (!screenshot.AsSpan().StartsWith(PngSignature))
+                return TypedResults.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        }
+
+        if (await store.GetAsync(draft.ReportId, context.RequestAborted) is not null)
+            return TypedResults.Ok(new { id = draft.ReportId });
+
+        var pageUrl = BugReportRedactor.RedactText(draft.Url);
+        var report = BugReportRedactor.Redact(new BugReport
+        {
+            ReportId = draft.ReportId,
+            CreatedAt = time.GetUtcNow(),
+            AppName = serverState.AppName,
+            AppVersion = serverState.AppVersion,
+            Environment = serverState.Environment,
+            User = BugReportServerState.UserOf(context.User),
+            Page = new BugReportPage(draft.Url, draft.Title),
+            Description = draft.Description,
+            VoiceTranscript = draft.VoiceTranscript,
+            JsState = draft.JsState,
+            DotnetState = await serverState.CollectAsync(context, draft.ReportId, pageUrl, draft.JsState),
+        });
+        var forwarding = new BugReportForwarding
+        {
+            State = forwarder.IsConfigured ? BugReportForwardState.Pending : BugReportForwardState.NotConfigured,
+        };
+        // Never a plain conversion: a null byte[] (and even a null literal) converts to an empty, non-null
+        // ReadOnlyMemory<byte>?, which would store an empty image for a report sent without a screenshot.
+        ReadOnlyMemory<byte>? image = null;
+        if (screenshot is not null)
+            image = screenshot;
+        if (!await store.AddAsync(report, image, forwarding, context.RequestAborted))
+            return TypedResults.Ok(new { id = draft.ReportId });
+        forwarder.Notify();
+        return TypedResults.Created((string?)null, new { id = draft.ReportId });
+    }
+
+    /// <summary>The answer to a signed-in request refused before its body is read, or null: 400 without the marker
+    /// header, 415 for a body that is not a form, 413 for an announced length above <paramref name="maxBody"/>.</summary>
+    private static IResult? Refusal(HttpContext context, long maxBody)
+    {
+        if (!context.Request.Headers.ContainsKey(MarkerHeader))
+            return TypedResults.BadRequest();
+        if (!context.Request.HasFormContentType)
+            return TypedResults.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        return context.Request.ContentLength > maxBody ? TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge) : null;
+    }
+
+    private static async Task<byte[]?> ReportBytesAsync(IFormCollection form, CancellationToken cancellationToken)
+    {
+        if (form.Files.GetFile("report") is { } file)
+            return await ReadAsync(file, cancellationToken);
+        return form.TryGetValue("report", out var text) && !string.IsNullOrEmpty(text) ? System.Text.Encoding.UTF8.GetBytes(text.ToString()) : null;
+    }
+
+    private static async Task<byte[]> ReadAsync(IFormFile file, CancellationToken cancellationToken)
+    {
+        await using var stream = file.OpenReadStream();
+        using var memory = new MemoryStream((int)Math.Min(file.Length, int.MaxValue));
+        await stream.CopyToAsync(memory, cancellationToken);
+        return memory.ToArray();
+    }
+
+    /// <summary>The browser's part of the report, or null when it is not valid.</summary>
+    internal static Draft? Parse(byte[] json)
+    {
+        JsonObject? root;
+        try
+        {
+            root = JsonNode.Parse(json) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        if (root is null || !Guid.TryParse(Text(root["reportId"]), out var id) || id == Guid.Empty)
+            return null;
+        var description = Text(root["description"]) ?? "";
+        var transcript = Text(root["voiceTranscript"]);
+        if (!AreValid(description, transcript))
+            return null;
+        var page = root["page"] as JsonObject;
+        var url = Cut(Text(page?["url"]) ?? "", MaxUrl);
+        var title = Cut(Text(page?["title"]) ?? "", MaxTitle);
+        var jsState = root["jsState"] as JsonObject ?? [];
+        root.Remove("jsState");
+        return new Draft(id, description.Trim(), string.IsNullOrWhiteSpace(transcript) ? null : transcript.Trim(), url, title, jsState);
+    }
+
+    /// <summary>Whether the texts are within their limit and at least one says something.</summary>
+    private static bool AreValid(string description, string? transcript) =>
+        description.Length <= MaxDescription
+        && (transcript is null || transcript.Length <= MaxDescription)
+        && !(string.IsNullOrWhiteSpace(description) && string.IsNullOrWhiteSpace(transcript));
+
+    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static string Cut(string text, int max) => text.Length <= max ? text : text[..max];
+
+    /// <summary>The browser's part of a report.</summary>
+    internal sealed record Draft(Guid ReportId, string Description, string? VoiceTranscript, string Url, string Title, JsonObject JsState);
+}

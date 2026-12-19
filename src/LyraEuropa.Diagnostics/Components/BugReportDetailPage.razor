@@ -1,0 +1,115 @@
+@* SPDX-License-Identifier: EUPL-1.2 *@
+@namespace LyraEuropa.Diagnostics.Components
+@using LyraEuropa.Diagnostics.BugReports
+@using LyraEuropa.Diagnostics.Logs
+@* One bug report for the administrators: context, description, transcript, screenshot, the browser's and the server's
+   state, the outbox state and the status form. A complete HTML document without stylesheet, script, class or style. *@
+<!DOCTYPE html>
+<html lang="@LogsFormat.Language">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>@Title</title>
+</head>
+<body>
+<main>
+    <p><a href="@Model.Base">@L["BackToList"]</a></p>
+    <h1>@Title</h1>
+    @if (Model.StatusSaved)
+    {
+        <p role="status">@L["StatusSaved"]</p>
+    }
+    <form method="post" action="@($"{Model.Base}/{Report.ReportId:D}/status")">
+        <input type="hidden" name="@Model.TokenField" value="@Model.Token" />
+        <label for="status">@L["Status"]</label>
+        <select id="status" name="status">
+            <option value="open" selected="@(Model.Stored.Status == BugReportStatus.Open)">@L["StatusOpen"]</option>
+            <option value="closed" selected="@(Model.Stored.Status == BugReportStatus.Closed)">@L["StatusClosed"]</option>
+        </select>
+        <button type="submit">@L["Save"]</button>
+    </form>
+
+    <section aria-labelledby="context">
+        <h2 id="context">@L["Context"]</h2>
+        <dl>
+            <dt>@L["Identifier"]</dt><dd>@Report.ReportId.ToString("D")</dd>
+            <dt>@L["Received"]</dt><dd><time datetime="@BugReportText.Iso(Report.CreatedAt)">@BugReportText.When(Report.CreatedAt)</time> @L["Utc"]</dd>
+            <dt>@L["Application"]</dt><dd>@Report.AppName</dd>
+            <dt>@L["Version"]</dt><dd>@Report.AppVersion</dd>
+            <dt>@L["Environment"]</dt><dd>@Report.Environment</dd>
+            <dt>@L["User"]</dt><dd>@(Report.User.Name ?? "?") (@(Report.User.Id ?? "?"))</dd>
+            <dt>@L["Roles"]</dt><dd>@string.Join(", ", Report.User.Roles)</dd>
+            <dt>@L["Page"]</dt><dd>@Report.Page.Title <code>@Report.Page.Url</code></dd>
+            <dt>@L["Forwarding"]</dt>
+            <dd>
+                @L[BugReportText.ForwardKey(Forwarding.State)]
+                @if (Forwarding.Attempts > 0)
+                {
+                    <br />@L["Attempts"]@(": ")@Forwarding.Attempts
+                }
+                @if (Forwarding.NextAttemptAt is { } next && Forwarding.State == BugReportForwardState.Pending)
+                {
+                    <br />@L["NextAttempt"]@(": ")<time datetime="@BugReportText.Iso(next)">@BugReportText.When(next)</time>
+                }
+                @if (Forwarding.LastError is { } error)
+                {
+                    <br />@L["LastError"]@(": ")@error
+                }
+                @if (Forwarding.RemoteId is { } remote)
+                {
+                    <br />@L["RemoteId"]@(": ")<code>@remote</code>
+                }
+            </dd>
+        </dl>
+    </section>
+
+    <section aria-labelledby="description">
+        <h2 id="description">@L["Description"]</h2>
+        <p>@Report.Description</p>
+        @if (Report.VoiceTranscript is { } transcript)
+        {
+            <h3>@L["VoiceTranscript"]</h3>
+            <p>@transcript</p>
+        }
+    </section>
+
+    <section aria-labelledby="screenshot">
+        <h2 id="screenshot">@L["Screenshot"]</h2>
+        @if (Model.Stored.HasScreenshot)
+        {
+            <p><a href="@ScreenshotUrl"><img src="@ScreenshotUrl" alt="@L["ScreenshotAlt"]" width="640" /></a></p>
+        }
+        else
+        {
+            <p>@L["NoScreenshot"]</p>
+        }
+    </section>
+
+    <section aria-labelledby="js-state">
+        <h2 id="js-state">@L["JsState"]</h2>
+        <pre>@BugReportText.Json(Report.JsState)</pre>
+    </section>
+
+    <section aria-labelledby="dotnet-state">
+        <h2 id="dotnet-state">@L["DotnetState"]</h2>
+        <pre>@BugReportText.Json(Report.DotnetState)</pre>
+    </section>
+</main>
+</body>
+</html>
+
+@code {
+    [Inject] private Microsoft.Extensions.Localization.IStringLocalizer<BugReportStrings> L { get; set; } = default!;
+
+    /// <summary>What the page shows.</summary>
+    [Parameter, EditorRequired] public BugReportDetailModel Model { get; set; } = default!;
+
+    private BugReport Report => Model.Stored.Report;
+
+    private BugReportForwarding Forwarding => Model.Stored.Forwarding;
+
+    private string ScreenshotUrl => $"{Model.Base}/{Report.ReportId:D}/screenshot";
+
+    private string Title => L["DetailTitle", BugReportText.When(Report.CreatedAt)];
+}

@@ -1,0 +1,5 @@
+{
+  "$comment": "CRAP gate (scripts/crap-gate.ps1). Methods and files admitted above a CRAP score of 30, each with its reason. An entry is an owner decision, never added to make the gate pass.",
+  "exceptions": [],
+  "excludedFiles": []
+}

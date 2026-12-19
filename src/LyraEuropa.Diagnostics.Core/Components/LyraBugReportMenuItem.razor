@@ -1,0 +1,15 @@
+@* SPDX-License-Identifier: EUPL-1.2 *@
+@namespace LyraEuropa.Diagnostics.Components
+@* The "Report a bug" entry the host drops into its user menu (the menu's own rows, such as LyraAppMenu's
+   ChildContent). A plain button with a stable class and no style; ChildContent replaces its text. A host with its own
+   button design calls BugReportLauncher.OpenAsync from it instead. *@
+<button type="button" class="lyra-bug-report-menu-item @Class" @onclick="OpenAsync" @attributes="AdditionalAttributes">
+    @if (ChildContent is not null)
+    {
+        @ChildContent
+    }
+    else
+    {
+        @L["MenuItem"]
+    }
+</button>

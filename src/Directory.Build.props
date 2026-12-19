@@ -1,0 +1,20 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <!-- What the three published packages share: one version, one set of NuGet metadata. Each project keeps its
+       own id, description and tags. -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <Authors>LyraEuropa contributors</Authors>
+    <Company>LyraEuropa</Company>
+    <PackageLicenseExpression>EUPL-1.2</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryType>git</RepositoryType>
+    <RepositoryUrl>https://github.com/LyraEuropa/LyraEuropa.Diagnostics</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/LyraEuropa/LyraEuropa.Diagnostics</PackageProjectUrl>
+    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+    <IsPackable>true</IsPackable>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,81 @@
+@* SPDX-License-Identifier: EUPL-1.2 *@
+@namespace LyraEuropa.Diagnostics.Components
+@implements IAsyncDisposable
+@* The bug report dialog, placed once in the application's layout. A native modal <dialog> (Escape and the Cancel
+   button close it), semantic HTML with stable class names and no stylesheet: the host styles .lyra-bug-report. *@
+<dialog @ref="_dialog" class="lyra-bug-report @Class" aria-labelledby="lyra-bug-report-title">
+    @if (_phase != Phase.Closed)
+    {
+        <h2 id="lyra-bug-report-title">@L["DialogTitle"]</h2>
+        <section class="lyra-bug-report__screenshot" aria-label="@L["ScreenshotLabel"]">
+            @if (_phase == Phase.Capturing)
+            {
+                <p role="status">@L["Capturing"]</p>
+            }
+            else if (_shot is { Ok: true } shot && _includeScreenshot)
+            {
+                <figure>
+                    <img src="@shot.Url" alt="@L["ScreenshotAlt"]" width="320" />
+                    <figcaption>
+                        @L["ScreenshotSize", shot.Width, shot.Height, Math.Max(1, shot.Bytes / 1024)]
+                        @L["ScreenshotMasked"]
+                    </figcaption>
+                </figure>
+                <button type="button" class="lyra-bug-report__remove" @onclick="RemoveScreenshot" disabled="@IsBusy">@L["RemoveScreenshot"]</button>
+            }
+            else if (_shot is { Ok: true })
+            {
+                <p>@L["ScreenshotRemoved"]</p>
+            }
+            else if (_shot is { } failed)
+            {
+                <p role="alert">@L["ScreenshotFailed", failed.Error ?? ""]</p>
+            }
+        </section>
+        <p class="lyra-bug-report__description">
+            <label for="lyra-bug-report-text">@L["DescriptionLabel"]</label><br />
+            <textarea id="lyra-bug-report-text" rows="5" cols="50" maxlength="@MaxDescription" @bind="_description" @bind:event="oninput" disabled="@IsBusy"></textarea>
+        </p>
+        <div class="lyra-bug-report__voice">
+            @if (_speechSupported)
+            {
+                <button type="button" class="lyra-bug-report__dictate" @onclick="ToggleDictationAsync" disabled="@IsBusy" aria-pressed="@(_dictating ? "true" : "false")">
+                    @(_dictating ? L["DictateStop"] : L["DictateStart"])
+                </button>
+                @if (_dictating)
+                {
+                    <span role="status">@L["Dictating"] @_interim</span>
+                }
+                <p><small>@L["DictationNotice"]</small></p>
+                @if (!string.IsNullOrWhiteSpace(_transcript))
+                {
+                    <p class="lyra-bug-report__transcript"><strong>@L["TranscriptLabel"]</strong> @_transcript</p>
+                }
+                @if (_dictationError is not null)
+                {
+                    <p role="alert">@L["DictationError", _dictationError]</p>
+                }
+            }
+            else
+            {
+                <p class="lyra-bug-report__no-voice">@L["DictationUnavailable"]</p>
+            }
+        </div>
+        <p><small>@L["Attached"]</small></p>
+        @if (_message is not null)
+        {
+            <p role="@(_messageIsError ? "alert" : "status")" class="lyra-bug-report__message">@_message</p>
+        }
+        <div class="lyra-bug-report__actions">
+            @if (_phase == Phase.Sent)
+            {
+                <button type="button" @onclick="CloseAsync">@L["Close"]</button>
+            }
+            else
+            {
+                <button type="button" class="lyra-bug-report__send" @onclick="SendAsync" disabled="@IsBusy" aria-busy="@(_phase == Phase.Sending ? "true" : "false")">@L["Send"]</button>
+                <button type="button" @onclick="CloseAsync">@L["Cancel"]</button>
+            }
+        </div>
+    }
+</dialog>

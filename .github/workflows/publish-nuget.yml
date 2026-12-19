@@ -1,0 +1,91 @@
+name: Publish NuGet
+
+# A published GitHub release pushes to NuGet.org the very packages CI validated for the release commit:
+# nothing is rebuilt here. Authentication is NuGet trusted publishing (OIDC), no long-lived API key.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check that the release tag marks a commit of main
+        # The tag of a release is the record of what was published: it must point at main.
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $fix = "Delete the release and its tag, then create the release again on main (gh release create $env:TAG --target main)."
+          $tagSha = git rev-list -n 1 "refs/tags/$env:TAG" 2>$null
+          if ($LASTEXITCODE -ne 0 -or -not $tagSha) { throw "The release tag $env:TAG does not exist. $fix" }
+          $tagSha = "$tagSha".Trim()
+          git merge-base --is-ancestor $tagSha origin/main
+          if ($LASTEXITCODE -ne 0) { throw "The release tag $env:TAG ($tagSha) is not on main: nothing was published. $fix" }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Resolve the successful CI run for the release commit
+        id: ci
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $releaseSha = (git rev-parse HEAD).Trim()
+          $response = gh api "/repos/$env:GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$releaseSha&status=success&per_page=20" | ConvertFrom-Json
+          $run = $response.workflow_runs |
+            Where-Object { $_.head_sha -ceq $releaseSha -and $_.event -eq 'push' -and $_.conclusion -eq 'success' } |
+            Sort-Object run_number -Descending |
+            Select-Object -First 1
+          if (-not $run) { throw "No successful push CI run found for release commit $releaseSha." }
+          "run_id=$($run.id)" >> $env:GITHUB_OUTPUT
+      - name: Download the packages validated by CI
+        # The ubuntu job uploads Core and the ASP.NET Core package, the windows job the MAUI package.
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          foreach ($artifact in 'nuget-package', 'nuget-package-maui') {
+            gh run download '${{ steps.ci.outputs.run_id }}' --repo $env:GITHUB_REPOSITORY --name $artifact --dir artifacts/packages
+            if ($LASTEXITCODE -ne 0) { throw "Downloading the artifact $artifact failed." }
+          }
+      - name: Check the version against the release tag
+        id: package
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $version = $env:TAG -replace '^v', ''
+          # Core first: the ASP.NET Core and MAUI packages depend on it.
+          $paths = foreach ($id in 'LyraEuropa.Diagnostics.Core', 'LyraEuropa.Diagnostics', 'LyraEuropa.Diagnostics.Maui') {
+            $expected = "artifacts/packages/$id.$version.nupkg"
+            if (-not (Test-Path $expected)) { throw "Expected $id.$version.nupkg for tag $env:TAG, found $((Get-ChildItem artifacts/packages/*.nupkg).Name -join ', ')." }
+            if (-not (Test-Path "artifacts/packages/$id.$version.snupkg")) { throw "The symbol package of $id is missing." }
+            (Resolve-Path $expected).Path
+          }
+          "package_paths=$($paths -join ';')" >> $env:GITHUB_OUTPUT
+      - name: Authenticate to NuGet.org
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: Publish the packages and their symbols to NuGet.org
+        shell: pwsh
+        env:
+          PACKAGE_PATHS: ${{ steps.package.outputs.package_paths }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          foreach ($path in $env:PACKAGE_PATHS.Split(';')) {
+            dotnet nuget push $path --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { throw "Publishing $path failed." }
+          }

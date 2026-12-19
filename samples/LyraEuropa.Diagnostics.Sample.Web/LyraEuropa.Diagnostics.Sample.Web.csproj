@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- A sample ASP.NET Core host of the three features: the performance, logs and bug report pages, the bug report
+       dialog in a Blazor Server layout. Not packed. -->
+  <PropertyGroup>
+    <TargetFrameworks>net11.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/LyraEuropa.Diagnostics/LyraEuropa.Diagnostics.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,77 @@
+@* SPDX-License-Identifier: EUPL-1.2 *@
+@namespace LyraEuropa.Diagnostics.Components
+@using LyraEuropa.Diagnostics.BugReports
+@using LyraEuropa.Diagnostics.Logs
+@* The administrators' list of bug reports, a complete HTML document without stylesheet, script, class or style, like
+   the performance and logs pages. *@
+<!DOCTYPE html>
+<html lang="@LogsFormat.Language">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>@L["BugsTitle"]</title>
+</head>
+<body>
+<main>
+    <h1>@L["BugsTitle"]</h1>
+    <p>@L["BugsScope"]</p>
+    <form method="get" action="@Model.Base">
+        <label for="status">@L["StatusFilter"]</label>
+        <select id="status" name="status">
+            <option value="open" selected="@(Model.Filter == BugReportStatus.Open)">@L["StatusOpen"]</option>
+            <option value="closed" selected="@(Model.Filter == BugReportStatus.Closed)">@L["StatusClosed"]</option>
+            <option value="all" selected="@(Model.Filter is null)">@L["StatusAll"]</option>
+        </select>
+        <button type="submit">@L["Filter"]</button>
+    </form>
+    @if (Model.Reports.Count == 0)
+    {
+        <p>@L["NoReport"]</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">@L["Received"]</th>
+                    <th scope="col">@L["User"]</th>
+                    <th scope="col">@L["Page"]</th>
+                    <th scope="col">@L["Description"]</th>
+                    <th scope="col">@L["Screenshot"]</th>
+                    <th scope="col">@L["Status"]</th>
+                    <th scope="col">@L["Forwarding"]</th>
+                    <th scope="col"><span hidden>@L["View"]</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var stored in Model.Reports)
+                {
+                    var report = stored.Report;
+                    <tr>
+                        <td><time datetime="@BugReportText.Iso(report.CreatedAt)">@BugReportText.When(report.CreatedAt)</time></td>
+                        <td>@BugReportText.UserLabel(report.User)</td>
+                        <td>@BugReportText.Short(report.Page.Url, 60)</td>
+                        <td>@BugReportText.Short(Summary(report), 120)</td>
+                        <td>@(stored.HasScreenshot ? L["Yes"] : L["No"])</td>
+                        <td>@L[BugReportText.StatusKey(stored.Status)]</td>
+                        <td>@L[BugReportText.ForwardKey(stored.Forwarding.State)]</td>
+                        <td><a href="@($"{Model.Base}/{report.ReportId:D}")">@L["View"]</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</main>
+</body>
+</html>
+
+@code {
+    [Inject] private Microsoft.Extensions.Localization.IStringLocalizer<BugReportStrings> L { get; set; } = default!;
+
+    /// <summary>What the page shows.</summary>
+    [Parameter, EditorRequired] public BugReportListModel Model { get; set; } = default!;
+
+    private static string Summary(BugReport report) =>
+        string.IsNullOrWhiteSpace(report.Description) ? report.VoiceTranscript ?? "" : report.Description;
+}

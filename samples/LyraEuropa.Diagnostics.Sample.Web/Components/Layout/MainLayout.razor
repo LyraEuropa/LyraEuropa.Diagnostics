@@ -1,0 +1,34 @@
+@* SPDX-License-Identifier: EUPL-1.2 *@
+@inherits LayoutComponentBase
+@* The sample's shell: a header with a user menu (a plain toggle here; an application drops the menu item into its own
+   menu, LyraAppMenu's rows for instance) and the bug report dialog, placed once. *@
+<header class="sample-header">
+    <strong>Diagnostics sample</strong>
+    <AuthorizeView>
+        <div class="sample-user-menu">
+            <button type="button" class="sample-user-menu__trigger" aria-expanded="@(_menuOpen ? "true" : "false")" @onclick="() => _menuOpen = !_menuOpen">@context.User.Identity?.Name</button>
+            @if (_menuOpen)
+            {
+            <nav>
+                <AuthorizeView Roles="Admin" Context="admin">
+                    <a href="performance">Performance</a>
+                    <a href="logs">Logs</a>
+                    <a href="bugs">Bugs</a>
+                </AuthorizeView>
+                <LyraBugReportMenuItem OnOpening="CloseMenu" />
+                <form method="post" action="signout"><button type="submit">Sign out</button></form>
+            </nav>
+            }
+        </div>
+    </AuthorizeView>
+</header>
+<main class="sample-main">
+    @Body
+</main>
+<LyraBugReportDialog />
+
+@code {
+    private bool _menuOpen;
+
+    private void CloseMenu() => _menuOpen = false;
+}

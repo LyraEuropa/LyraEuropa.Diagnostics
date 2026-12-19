@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LyraEuropa.Diagnostics/LyraEuropa.Diagnostics.csproj" />
+    <Project Path="src/LyraEuropa.Diagnostics.Core/LyraEuropa.Diagnostics.Core.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/LyraEuropa.Diagnostics.Sample.Web/LyraEuropa.Diagnostics.Sample.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LyraEuropa.Diagnostics.Tests/LyraEuropa.Diagnostics.Tests.csproj" />
+  </Folder>
+</Solution>

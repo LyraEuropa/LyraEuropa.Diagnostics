@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <!-- Every public member carries an XML doc (CS1591 is an error under TreatWarningsAsErrors). -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>LyraEuropa.Diagnostics</PackageId>
+    <Description>Minimal, unstyled ASP.NET Core diagnostics pages for the site they are mounted in: a request performance page (the slowest calls and per-route percentiles over a configurable window, with a collector memory budget of 2 MiB by default), an application logs page over the host's JSON log files (filters, exclusion rules, CSV export, purge), a file logger writing compact Serilog JSON without depending on Serilog, and a public API to read the logs in the host's own screens. The recorder, the file logger and the log reading services come from LyraEuropa.Diagnostics.Core, usable without ASP.NET Core.</Description>
+    <PackageTags>aspnetcore;blazor;performance;diagnostics;logs;logging;serilog;clef;eupl</PackageTags>
+    <!-- The texts of Resources/*Strings.resx are French; English ships as a satellite. -->
+    <NeutralLanguage>fr</NeutralLanguage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The pages are endpoint results with antiforgery: this package targets an ASP.NET Core host, never a
+         standalone WebAssembly app. The host-agnostic part lives in LyraEuropa.Diagnostics.Core. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The remote assistance scripts are served by its endpoints (no static file set-up in the host). -->
+    <EmbeddedResource Include="RemoteAssistance\*.js" LogicalName="LyraEuropa.Diagnostics.RemoteAssistance.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LyraEuropa.Diagnostics.Core\LyraEuropa.Diagnostics.Core.csproj" />
+  </ItemGroup>
+</Project>

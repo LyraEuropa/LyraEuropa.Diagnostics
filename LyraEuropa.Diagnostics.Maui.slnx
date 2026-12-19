@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/LyraEuropa.Diagnostics.Sample.Maui/LyraEuropa.Diagnostics.Sample.Maui.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/LyraEuropa.Diagnostics/LyraEuropa.Diagnostics.csproj" />
+    <Project Path="src/LyraEuropa.Diagnostics.Core/LyraEuropa.Diagnostics.Core.csproj" />
+    <Project Path="src/LyraEuropa.Diagnostics.Maui/LyraEuropa.Diagnostics.Maui.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LyraEuropa.Diagnostics.Maui.Tests/LyraEuropa.Diagnostics.Maui.Tests.csproj" />
+    <Project Path="tests/LyraEuropa.Diagnostics.Tests/LyraEuropa.Diagnostics.Tests.csproj" />
+  </Folder>
+</Solution>

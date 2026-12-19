@@ -1,0 +1,20 @@
+@* SPDX-License-Identifier: EUPL-1.2 *@
+@page "/"
+@* A page with something to report: a call that fails, a console error, a password field and a private area that
+   the screenshot masks. *@
+<h1>Sample page</h1>
+<p>Open the user menu at the top right and pick "Report a bug". Before that, you can make something fail:</p>
+<p>
+    <button type="button" class="sample-fail" onclick="fetch('api/broken?token=abc123secret')">Call a failing endpoint</button>
+    <button type="button" class="sample-error" onclick="console.error('Sample console error with Bearer abcdefghijk')">Log a console error</button>
+</p>
+<p>
+    <label for="sample-password">Password</label>
+    <input id="sample-password" type="password" value="hunter2-is-not-on-the-screenshot" />
+</p>
+<p data-lyra-sensitive>API key shown on the page: sk-live-1234567890 (masked on the screenshot)</p>
+<p>Counter: @_count <button type="button" @onclick="() => _count++">Add one</button></p>
+
+@code {
+    private int _count;
+}
