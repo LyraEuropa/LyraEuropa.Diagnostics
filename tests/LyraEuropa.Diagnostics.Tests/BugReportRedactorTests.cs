@@ -23,6 +23,9 @@ public sealed class BugReportRedactorTests
     [InlineData("connectionString")]
     [InlineData("key")]
     [InlineData("storage_key")]
+    [InlineData("pa\u017Fsword")]
+    [InlineData("sess\u0131on_id")]
+    [InlineData("AP\u0130KEY")]
     public void SensitiveNames_AreRecognised(string name) => Assert.True(BugReportRedactor.IsSensitiveName(name));
 
     [Theory]
@@ -114,6 +117,7 @@ public sealed class BugReportRedactorTests
     [Theory]
     [InlineData("WORD", BugReportRedactionPatterns.Word)]
     [InlineData("DECODE", BugReportRedactionPatterns.Decode)]
+    [InlineData("SPACES", BugReportRedactionPatterns.Spaces)]
     public void BrowserScript_ReadsTheServersEncodedWords(string name, string pattern)
     {
         var literal = Regex.Match(BrowserScript(), "^const " + name + " = /(?<source>.*)/(?<flags>[a-z]*);$", RegexOptions.Multiline);
@@ -123,12 +127,16 @@ public sealed class BugReportRedactorTests
         Assert.Equal("", literal.Groups["flags"].Value);
     }
 
-    /// <summary>Each encoding the second pass knows decodes to its character, three levels deep at most; a character
-    /// reference past U+FFFF and a lone backslash stay as written.</summary>
+    /// <summary>Each encoding the second pass knows decodes to its character, three levels deep at most, a percent
+    /// encoding of percent signs at any depth at once; a character reference past U+FFFF, a named one outside the legacy
+    /// set without its semicolon and a lone backslash stay as written.</summary>
     [Theory]
     [InlineData("%3Fcode%3D", "?code=")]
     [InlineData("%25253D", "=")]
-    [InlineData("%2525253D", "%3D")]
+    [InlineData("%2525253D", "=")]
+    [InlineData("%252525252526", "&")]
+    [InlineData("&equals;&colon;&sol;&quest;&num;&QUOT;&amp&#61&#x3d", "=:/?#\"&==")]
+    [InlineData("&apos&equals", "&apos&equals")]
     [InlineData("\\u0027a\\\\u0026b\\/c", "'a&b/c")]
     [InlineData("\\\\\\\"a\\\"b\\\\/c", "\"a\"b/c")]
     [InlineData("&#39;&#x27;&#X2F;&quot;&apos;&amp;&lt;&gt;", "''/\"'&<>")]

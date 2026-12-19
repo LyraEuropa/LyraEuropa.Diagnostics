@@ -43,21 +43,32 @@ const DATA_URL = /(data:[A-Za-z0-9.+/_-]*(?:;[A-Za-z0-9.+=_%-]*)*;base64,)[A-Za-
 const TOKEN = /(?:(?<![A-Za-z0-9_-])|(?<=%[0-9A-F]{2}|\\[A-Z]|\\u[0-9A-F]{4}))(?:eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*|CfDJ8[A-Za-z0-9_-]{8,})/;
 const PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY[A-Z ]{0,40}-----(?:[^-]|-(?!----(?:END|BEGIN) ))*(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY[A-Z ]{0,40}-----)?/;
 const USERINFO = /((?:^|[^A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:[^\/?#@: \t\r\n\f\v]*:)?)[^\/?# \t\r\n\f\v]+(?=@)/;
-const SCHEME = /((?:^|[^A-Za-z0-9_])(?:Bearer|Basic)[ \t\r\n\f\v\u00A0]+)[A-Za-z0-9._~+/=-]{6,}/;
-const HEADER = /((?:^|[^A-Za-z0-9_.-])(?:Set-Cookie|Cookie|Proxy-Authorization|Authorization|X-[A-Za-z0-9-]*(?:Key|Token|Secret|Signature)|[A-Za-z0-9-]*-(?:Key|Token|Secret|Signature))["']?[ \t]*:[ \t]*)(?:(?:"(?:[^"\\\r\n]|\\[^\r\n]|"")*"?|'(?:[^'\\\r\n]|\\[^\r\n]|'')*'?)[^&;,# \t\r\n)}\]]*|\[redacted\](?![^&;,# \t\r\n)}\]])|[^\r\n]+)/;
-const CONNECTION = /((?:^|[^A-Za-z0-9_.-])(?:Password|Pwd|AccountKey|SharedAccessKey|SharedAccessSignature)[ \t]*=[ \t]*)(?:["']-----BEGIN [A-Z0-9 ]{0,40}-----(?:[^-]|-(?!----(?:END|BEGIN) ))*(?:-----END [A-Z0-9 ]{0,40}-----["']?)?|\[redacted\](?![^&;,# \t\r\n)}\]])|(?:"(?:[^"\\\r\n]|\\[^\r\n]|"")*"?|'(?:[^'\\\r\n]|\\[^\r\n]|'')*'?)?(?:[^;\r\n]|;(?![A-Za-z0-9_. \t-]+=))*)/;
-const PARAM = /((?:^|[^A-Za-z0-9_.-](?:u0026)?)(?:code|auth|[A-Za-z0-9_.-]*(?:token|secret|key|passw(?:or)?d|passphrase|pwd|signature|sig|credentials?|sas|cookies?|sess(?:ion)?[-_]?id|authori[sz]ation|(?:pass|jwt|sid|otp)(?<=(?:^|[^A-Za-z0-9]|\\u0026|%(?:25){0,2}[0-9A-F]{2})(?:pass|jwt|sid|otp))))(?:_[0-9]+)?(?:(?:\\{0,3}["'])?[ \t\u00A0]*=|\\{0,3}["'][ \t\u00A0]*:)[ \t\u00A0]*)(?:["']-----BEGIN [A-Z0-9 ]{0,40}-----(?:[^-]|-(?!----(?:END|BEGIN) ))*(?:-----END [A-Z0-9 ]{0,40}-----["']?)?|(?:"(?:[^"\\\r\n]|\\[^\r\n]|"")*"?|'(?:[^'\\\r\n]|\\[^\r\n]|'')*'?)[^&;,# \t\r\n)}\]]*|\\"(?:[^"\\\r\n]|\\+[^"\\\r\n]|(?:\\{4})*\\{3}")*(?:(?:\\{4})*\\")?|\\{3}"(?:[^"\\\r\n]|\\+[^"\\\r\n]|(?:\\{8})*\\{7}")*(?:(?:\\{8})*\\{3}")?|\[redacted\](?![^&;,# \t\r\n)}\]])|(?<=:[ \t\u00A0]*)[^,}\]\r\n]*|(?:[^&;,# \t\r\n]|[&;,# \t](?![ \t]?["']?[A-Za-z0-9_.-]+["']?(?:[ \t]*=|:[ \t])))*)/;
-const NAMED = /((?:^|[^A-Za-z0-9_.-])[A-Za-z0-9_.-]*(?:passw(?:or)?d|pwd|secret|token|api[-_]?key|private[-_]?key|credentials?|(?:pass|jwt|sid|otp)(?<=(?:^|[^A-Za-z0-9]|\\u0026|%(?:25){0,2}[0-9A-F]{2})(?:pass|jwt|sid|otp)))(?:_[0-9]+)?[ \t\u00A0]*:[ \t\u00A0]*)(?:(?:"(?:[^"\\\r\n]|\\[^\r\n]|"")*"?|'(?:[^'\\\r\n]|\\[^\r\n]|'')*'?)[^&;,# \t\r\n)}\]]*|\[redacted\](?![^&;,# \t\r\n)}\]])|(?:[^&;,# \t\r\n]|[&;,# \t](?![ \t]?["']?[A-Za-z0-9_.-]+["']?(?:[ \t]*=|:[ \t])))*)/;
+const SCHEME = /((?:^|[^A-Za-z0-9_])(?:Bearer|Basic)[ \t\r\n\f\v\u00A0+]+)[A-Za-z0-9._~+/=-]{6,}/;
+const HEADER = /((?:^|[^A-Za-z0-9_.-])(?:Set-Cookie|Cookie|Proxy-Authorization|Authorization|X-[A-Za-z0-9-]*(?:Key|Token|Secret|Signature)|[A-Za-z0-9-]*-(?:Key|Token|Secret|Signature))["']?[ \t]*:[ \t]*)(?:(?:"(?:[^"\\\r\n]|\\[^\r\n]|"")*"?|'(?:[^'\\\r\n]|\\[^\r\n]|'')*'?)[^&;,# \t\r\n)}\]]*|\[redacted\](?![^&;,# \t\r\n)}\]\\]|\\[^"'\\/nrtu])|[^\r\n]+)/;
+const CONNECTION = /((?:^|[^A-Za-z0-9_.-])(?:Password|Pwd|AccountKey|SharedAccessKey|SharedAccessSignature)[ \t]*=[ \t]*)(?:["']-----BEGIN [A-Z0-9 ]{0,40}-----(?:[^-]|-(?!----(?:END|BEGIN) ))*(?:-----END [A-Z0-9 ]{0,40}-----["']?[^&;,# \t\r\n)}\]]*)?|\[redacted\](?![^&;,# \t\r\n)}\]\\]|\\[^"'\\/nrtu])|(?:"(?:[^"\\\r\n]|\\[^\r\n]|"")*"?|'(?:[^'\\\r\n]|\\[^\r\n]|'')*'?)?(?:[^;\r\n]|;(?![A-Za-z0-9_. \t-]+=))*)/;
+const PARAM = /((?:^|[^A-Za-z0-9_.-](?:u0026)?)(?:code|auth|[A-Za-z0-9_.-]*(?:token|secret|key|passw(?:or)?d|passphrase|pwd|signature|sig|credentials?|sas|cookies?|sess(?:ion)?[-_]?id|authori[sz]ation|(?:pass|jwt|sid|otp)(?<=(?:^|[^A-Za-z0-9]|\\[nrtbf]|\\u0026|%(?:25){0,2}[0-9A-F]{2})(?:pass|jwt|sid|otp))))(?:_[0-9]+)?(?:(?:\\{0,3}["'])?[ \t\u00A0]*=|(?:\\{0,3}["']|"")[ \t\u00A0]*:)[ \t\u00A0]*)(?:["']-----BEGIN [A-Z0-9 ]{0,40}-----(?:[^-]|-(?!----(?:END|BEGIN) ))*(?:-----END [A-Z0-9 ]{0,40}-----["']?[^&;,# \t\r\n)}\]]*)?|(?<=""[ \t\u00A0]*:[ \t\u00A0]*)""(?:[^"\r\n]|"(?!"))*(?:"")?|(?:"(?:[^"\\\r\n]|\\[^\r\n]|"")*"?|'(?:[^'\\\r\n]|\\[^\r\n]|'')*'?)[^&;,# \t\r\n)}\]]*|\\"(?:[^"\\\r\n]|\\+[^"\\\r\n]|(?:\\{4})*\\{3}")*(?:(?:\\{4})*\\")?|\\{3}"(?:[^"\\\r\n]|\\+[^"\\\r\n]|(?:\\{8})*\\{7}")*(?:(?:\\{8})*\\{3}")?|\[redacted\](?![^&;,# \t\r\n)}\]\\]|\\[^"'\\/nrtu])|(?<=:[ \t\u00A0]*)[^,}\]\r\n]*|(?:[^&;,# \t\r\n]|[&;,# \t](?![ \t]?["']?[A-Za-z0-9_.-]+["']?(?:[ \t]*=|:[ \t])))*)/;
+const NAMED = /((?:^|[^A-Za-z0-9_.-])[A-Za-z0-9_.-]*(?:passw(?:or)?d|pwd|secret|token|api[-_]?key|private[-_]?key|credentials?|(?:pass|jwt|sid|otp)(?<=(?:^|[^A-Za-z0-9]|\\[nrtbf]|\\u0026|%(?:25){0,2}[0-9A-F]{2})(?:pass|jwt|sid|otp)))(?:_[0-9]+)?(?:[ \t\u00A0]*(?::|\|(?<=(?:^|[\r\n])[ \t]*[A-Za-z0-9_.-]+[ \t\u00A0]*\|))[ \t\u00A0]*|[ \t](?<=(?:^|[ \t])--[A-Za-z0-9_.-]+[ \t])[ \t]*))(?:(?:"(?:[^"\\\r\n]|\\[^\r\n]|"")*"?|'(?:[^'\\\r\n]|\\[^\r\n]|'')*'?)[^&;,# \t\r\n)}\]]*|\[redacted\](?![^&;,# \t\r\n)}\]\\]|\\[^"'\\/nrtu])|(?:[^&;,# \t\r\n]|[&;,# \t](?![ \t]?["']?[A-Za-z0-9_.-]+["']?(?:[ \t]*=|:[ \t])))*)/;
 const RULES = [DATA_URL, TOKEN, PRIVATE_KEY, USERINFO, SCHEME, HEADER, CONNECTION, PARAM, NAMED];
 const REDACT = new RegExp(RULES.map(rule => `(?:${rule.source})`).join('|'), 'gi');
 // The second pass (BugReportRedactionPatterns.Word and Decode on the server, the same sources): a word, and the
 // encodings decoded in a copy of it.
 const WORD = /[^ \t\r\n\f\v]+/;
-const DECODE = /%([0-9A-Fa-f]{2})|(?<!\\)\\+(?:u([0-9A-Fa-f]{4})|[\/"])|&#(?:([0-9]{1,7})|[xX]([0-9A-Fa-f]{1,6}));|&(quot|apos|amp|lt|gt);|'"'"'|'\\''/;
+const DECODE = /%(?:25)*([0-9A-Fa-f]{2})|(?<!\\)\\+(?:u([0-9A-Fa-f]{4})|[\/"])|&#(?:([0-9]{1,7})|[xX]([0-9A-Fa-f]{1,6}));?|&(quot|amp|lt|gt|QUOT|AMP|LT|GT|(?:apos|equals|colon|sol|quest|num|semi|comma|period|lowbar|percnt|plus|Tab|NewLine|nbsp)(?=;));?|'"'"'|'\\''/;
 const WORDS = new RegExp(WORD.source, 'g');
 const DECODES = new RegExp(DECODE.source, 'g');
-const NAMED_CHARACTERS = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' };
-const KELVIN = '\u212A';
+const NAMED_CHARACTERS = {
+    quot: '"', QUOT: '"', apos: "'", amp: '&', AMP: '&', lt: '<', LT: '<', gt: '>', GT: '>', equals: '=', colon: ':', sol: '/',
+    quest: '?', num: '#', semi: ';', comma: ',', period: '.', lowbar: '_', percnt: '%', plus: '+', Tab: '\t', NewLine: '\n', nbsp: '\u00A0',
+};
+// The letters outside ASCII the case-insensitive rules would not equate with the ASCII letter they stand for, read as
+// that letter (Folded() on the server): the long s, the dotless i, the dotted capital I; and the Kelvin sign, which .NET
+// matches as a k by itself.
+const FOLDED = { '\u212A': 'K', '\u017F': 's', '\u0131': 'i', '\u0130': 'I' };
+const FOLDED_LETTERS = /[\u212A\u017F\u0131\u0130]/g;
+// A run of the spaces and line breaks an encoding may stand for in a decoded word (BugReportRedactionPatterns.Spaces on
+// the server, the same source).
+const SPACES = /[ \t\r\n\f\v\u00A0]+/;
+const SPACE_RUNS = new RegExp(SPACES.source, 'g');
 // The characters whose \uXXXX escape the rules read decoded (BugReportRedactionPatterns.Unescaped on the server, the
 // same source): quotes, ASCII letters and digits, + / _ . -; an escaped slash \/ too. Other escapes are read as written.
 const UNESCAPED = /[A-Za-z0-9"'+/_.-]/;
@@ -73,32 +84,67 @@ function escapeAt(text, index) {
 }
 
 /** The backslashes of an escaped quote after a run of them: the run when it is odd, else one level more than half. */
+/**
+ * The quote an HTML character reference at the index stands for, with its length (QuoteEntityAt() on the server):
+ * &quot; &apos; &#34; &#39; &#x22; &#x27;, leading zeros and either case allowed, and &quot or a numeric one without its
+ * semicolon, as a browser reads them; null for anything else.
+ */
+function quoteEntityAt(text, index) {
+    if (text.startsWith('&quot', index) || text.startsWith('&QUOT', index))
+        return { character: '"', size: text[index + 5] === ';' ? 6 : 5 };
+    if (text.startsWith('&apos;', index)) return { character: "'", size: 6 };
+    if (!text.startsWith('&#', index)) return null;
+    const hex = text[index + 2] === 'x' || text[index + 2] === 'X';
+    const start = index + (hex ? 3 : 2);
+    let end = start;
+    while (end < text.length && (hex ? /[0-9A-Fa-f]/ : /[0-9]/).test(text[end])) end++;
+    const digits = end - start;
+    if (digits === 0 || digits > 7) return null;
+    const code = parseInt(text.slice(start, end), hex ? 16 : 10);
+    const size = end - index + (text[end] === ';' ? 1 : 0);
+    return code === 34 ? { character: '"', size } : code === 39 ? { character: "'", size } : null;
+}
+
+/** The text with its FOLDED letters read as ASCII, character for character. */
+function folded(text) {
+    return text.replace(FOLDED_LETTERS, letter => FOLDED[letter]);
+}
+
 function quoteBackslashes(run) {
     return run % 2 === 1 ? run : 2 * quoteBackslashes(run / 2) + 1;
 }
 
 /**
- * The text as the rules read it, the Kelvin sign as a K; and, when its length changed, where each of its characters
+ * The text as the rules read it, its FOLDED letters as ASCII; and, when its length changed, where each of its characters
  * starts in the text (the characters an escape is decoded to all start where the escape does). A run of backslashes
  * followed by uXXXX or / is read as JSON reads it, as Readable() does on the server: a quote stays an escaped quote
  * (\u0022 is read \", \\u0022 written by a serializer run twice is read \\\"), so a quote inside a quoted value never
  * closes it; another UNESCAPED character is decoded when the run is odd, its pairs kept; an even run is read as written.
+ * The HTML character references of a quote (quoteEntityAt()) are read as an escaped quote too.
  */
 function readable(original) {
-    if (!original.includes('\\u') && !original.includes('\\/'))
-        return { subject: original.includes(KELVIN) ? original.replaceAll(KELVIN, 'K') : original, map: null };
+    const text = folded(original);
+    if (!text.includes('\\u') && !text.includes('\\/') && !text.includes('&'))
+        return { subject: text, map: null };
     let subject = '';
     const map = [];
     let index = 0;
-    while (index < original.length) {
-        if (original[index] !== '\\') {
-            subject += original[index] === KELVIN ? 'K' : original[index];
+    while (index < text.length) {
+        const entity = text[index] === '&' ? quoteEntityAt(text, index) : null;
+        if (entity !== null) {
+            subject += '\\' + entity.character;
+            map.push(index, index);
+            index += entity.size;
+            continue;
+        }
+        if (text[index] !== '\\') {
+            subject += text[index];
             map.push(index++);
             continue;
         }
         let end = index;
-        while (original[end] === '\\') end++;
-        const escape = escapeAt(original, end);
+        while (text[end] === '\\') end++;
+        const escape = escapeAt(text, end);
         const run = end - index;
         const kept = escape === null ? -1
             : escape.character === '"' || escape.character === "'" ? quoteBackslashes(run)
@@ -114,7 +160,7 @@ function readable(original) {
         for (let i = 0; i <= kept; i++) map.push(index);
         index = end + escape.size;
     }
-    map.push(original.length);
+    map.push(text.length);
     return { subject, map };
 }
 /**
@@ -128,14 +174,37 @@ function redact(text) {
 /**
  * The text with each word that hides a secret behind an encoding replaced whole by [redacted]: a copy of the word is
  * decoded (see decoded()), and when the rules take something out of that copy (a marker they only add, after a name
- * whose value is the next word, takes nothing out), the word goes. The rules already ran on the text, so
+ * whose value is the next word, takes nothing out), the word goes; so does it when they take something out of the copy
+ * read with its decoded spaces as separators (takesFromSpaced()). When the copy ends with a name and its separator, its
+ * value is the next word on the same line: that word is replaced whole, unless it already starts with [redacted]. The
+ * rules already ran on the text, so
  * the names they anchor on were handled before a word that swallows them is replaced.
  */
 function redactEncodedWords(text) {
-    return text.replace(WORDS, word => {
+    let valueNext = false;
+    let end = 0;
+    return text.replace(WORDS, (word, index) => {
+        const follows = valueNext && !/[\r\n]/.test(text.slice(end, index));
+        valueNext = false;
+        end = index + word.length;
+        if (follows) return word.startsWith('[redacted]') ? word : '[redacted]';
         const copy = decoded(word);
-        return copy !== word && withoutMarkers(applyRules(copy)) !== withoutMarkers(copy) ? '[redacted]' : word;
+        if (copy === word) return word;
+        const applied = applyRules(copy);
+        if (withoutMarkers(applied) !== withoutMarkers(copy) || takesFromSpaced(copy)) return '[redacted]';
+        valueNext = applied.endsWith('[redacted]') && !copy.endsWith('[redacted]');
+        return word;
     });
+}
+
+/**
+ * Whether the rules take something out of a decoded word once each run of the spaces and line breaks its encodings
+ * stood for reads as a ': ' separator (TakesFromSpaced() on the server): a word holds no space as written.
+ */
+function takesFromSpaced(copy) {
+    if (!SPACES.test(copy)) return false;
+    const spaced = copy.replace(SPACE_RUNS, ': ');
+    return withoutMarkers(applyRules(spaced)) !== withoutMarkers(spaced);
 }
 
 /** The text without its [redacted] markers. */

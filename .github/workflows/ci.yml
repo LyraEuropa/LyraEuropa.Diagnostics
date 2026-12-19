@@ -88,15 +88,17 @@ jobs:
           dotnet pack src/LyraEuropa.Diagnostics.Core/LyraEuropa.Diagnostics.Core.csproj --configuration Release --no-build --output artifacts/packages
           dotnet pack src/LyraEuropa.Diagnostics/LyraEuropa.Diagnostics.csproj --configuration Release --no-build --output artifacts/packages
       - name: Package content
-        # What a consumer receives: each library, its documentation, the README, the symbols; no stylesheet, no
-        # script. Core carries the English texts, references packages only and never the ASP.NET Core shared
+        # What a consumer receives: each library, its documentation, the README, the symbols; no stylesheet, and no
+        # script except the exact static web assets listed per package (Core ships the bug report dialog's module, the
+        # DOM rasterizer it loads and that rasterizer's MIT licence; a new script or a renamed one fails here until it
+        # is listed). Core carries the English texts, references packages only and never the ASP.NET Core shared
         # framework; the ASP.NET Core package references that framework and Core alone.
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $expectations = @(
-            @{ Id = 'LyraEuropa.Diagnostics.Core'; Satellite = $true; Frameworks = @(); Dependencies = '^Microsoft\.(AspNetCore\.Components\.Web|Extensions\.[A-Za-z.]+)$' },
-            @{ Id = 'LyraEuropa.Diagnostics'; Satellite = $false; Frameworks = @('Microsoft.AspNetCore.App'); Dependencies = '^LyraEuropa\.Diagnostics\.Core$' }
+            @{ Id = 'LyraEuropa.Diagnostics.Core'; Satellite = $true; Frameworks = @(); Scripts = @('staticwebassets/lyra-bug-report.js', 'staticwebassets/lib/modern-screenshot/modern-screenshot.mjs'); Notices = @('staticwebassets/lib/modern-screenshot/LICENSE'); Dependencies = '^Microsoft\.(AspNetCore\.Components\.Web|Extensions\.[A-Za-z.]+)$' },
+            @{ Id = 'LyraEuropa.Diagnostics'; Satellite = $false; Frameworks = @('Microsoft.AspNetCore.App'); Scripts = @(); Notices = @(); Dependencies = '^LyraEuropa\.Diagnostics\.Core$' }
           )
           foreach ($expected in $expectations) {
             $id = $expected.Id
@@ -106,13 +108,13 @@ jobs:
             $zip = [IO.Compression.ZipFile]::OpenRead($package.FullName)
             try {
               $entries = @($zip.Entries.FullName)
-              $required = @('README.md') + @('net10.0', 'net11.0' | ForEach-Object { "lib/$_/$id.dll", "lib/$_/$id.xml" })
+              $required = @('README.md') + $expected.Scripts + $expected.Notices + @('net10.0', 'net11.0' | ForEach-Object { "lib/$_/$id.dll", "lib/$_/$id.xml" })
               if ($expected.Satellite) { $required += @('net10.0', 'net11.0' | ForEach-Object { "lib/$_/en/$id.resources.dll" }) }
               foreach ($file in $required) {
                 if ($entries -notcontains $file) { throw "Missing from ${id}: $file" }
               }
-              $styled = @($entries | Where-Object { $_ -match '\.(css|js|mjs)$' })
-              if ($styled) { throw "$id must ship no stylesheet or script: $($styled -join ', ')" }
+              $styled = @($entries | Where-Object { $_ -match '\.(css|js|mjs)$' -and $expected.Scripts -cnotcontains $_ })
+              if ($styled) { throw "$id must ship no stylesheet or script beyond its listed assets: $($styled -join ', ')" }
               $reader = [IO.StreamReader]::new(($zip.Entries | Where-Object FullName -eq "$id.nuspec").Open())
               try { [xml]$nuspec = $reader.ReadToEnd() } finally { $reader.Dispose() }
             } finally { $zip.Dispose() }
@@ -217,7 +219,8 @@ jobs:
           $frameworks = @($metadata.frameworkReferences.group | ForEach-Object { $_.frameworkReference } | Where-Object { $_ } | ForEach-Object { $_.name })
           if ($frameworks) { throw "$id must reference no shared framework: $($frameworks -join ', ')" }
           $dependencies = @($metadata.dependencies.group | ForEach-Object { $_.dependency } | Where-Object { $_ } | ForEach-Object { $_.id } | Sort-Object -Unique)
-          if (($dependencies -join ',') -ne 'Microsoft.Maui.Controls,LyraEuropa.Diagnostics.Core') { throw "Unexpected dependencies of ${id}: $($dependencies -join ', ')" }
+          $expectedDependencies = @('LyraEuropa.Diagnostics.Core', 'Microsoft.Maui.Controls') | Sort-Object
+          if (($dependencies -join ',') -ne ($expectedDependencies -join ',')) { throw "Unexpected dependencies of ${id}: $($dependencies -join ', ')" }
           "Package $($metadata.id) $($metadata.version) verified."
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

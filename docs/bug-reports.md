@@ -78,9 +78,13 @@ string, the browser and the server apply the same rules, joined into one case-in
 single pass; where several rules could start at the same place, the first one in this list wins. The pattern sources
 are identical on both sides (a .NET test compares them character for character), and they use only explicit ASCII
 classes (plus the no-break space, U+00A0, read as a space around a name), never `\b`, `\w`, `\s` or `.`, whose Unicode
-meaning differs between the two regular expression engines. Out of scope: look-alike letters (Cyrillic or Greek
-homoglyphs, full-width forms), zero-width characters inside a name and other Unicode spaces; a secret written that way
-is recognised only by its shape (a token, a key block), not by its name.
+meaning differs between the two regular expression engines. The letters outside ASCII that case-insensitive matching
+would not equate with the ASCII letter they stand for are read as that letter before the rules run, on both sides: the
+long s `ſ` (U+017F) as `s`, the dotless `ı` (U+0131) as `i`, the dotted `İ` (U+0130) as `I` (`paſsword=` loses its
+value, and a state property so named too); the Kelvin sign is already a `k` for .NET, and the browser reads it as a
+`K`. Out of scope: look-alike letters (Cyrillic or Greek homoglyphs, full-width forms), zero-width characters inside a
+name and other Unicode spaces; a secret written that way is recognised only by its shape (a token, a key block), not by
+its name.
 
 Both sides read a text as JSON reads its escapes (`Readable()` on the server, `readable()` in the browser, the same
 characters in `BugReportRedactionPatterns.Unescaped` and `UNESCAPED`): a `\uXXXX` escape (hexadecimal digits in either
@@ -91,7 +95,10 @@ escaped JSON of rule 9; each further level of escaping doubles the run of backsl
 escapes of ASCII letters and digits, `+`, `/`, `_`, `.` and `-`, and an escaped slash `\/`, are decoded
 (`pass\u0077ord=`, `https:\/\/user:password@host`). Every other escape (`&`, `:`, `=`, a space, a line break, a
 character outside ASCII) is read as written, so that none ends a value early: `token=ab\u0026x=1` loses `ab\u0026x=1`
-whole. The result keeps the text as written around what goes (`{\u0022password\u0022:[redacted]}`).
+whole. The HTML character references of a quote (`&quot;`, `&apos;`, `&#34;`, `&#39;`, `&#x22;`, `&#x27;`, leading
+zeros allowed, and `&quot` or a numeric one without its semicolon, as a browser reads them) are read as an escaped
+quote too, so a JSON text written into an HTML page (`{&quot;password&quot;: &quot;two words&quot;}`) loses its value
+as escaped JSON does. The result keeps the text as written around what goes (`{\u0022password\u0022:[redacted]}`).
 What this reading leaves as written (an escaped `&`, `?`, `=`, `:`, `@` or space, JSON escaped three times or
 more) is read by the second pass below, which decodes every encoding of a word.
 A shared list of cases (`tests/LyraEuropa.Diagnostics.Tests/redaction-cases.json`) is executed by the .NET tests
@@ -110,7 +117,8 @@ against the server's rules, and by `node tests/redaction-cases.mjs` (no dependen
 4. Credentials in the user information of an address lose their password, the scheme and user name stay
    (`postgres://app:[redacted]@db:5432/main`); a user information without a colon is a token and goes whole
    (`https://[redacted]@github.com/o/r.git`, also `ssh://[redacted]@host` for a plain user name).
-5. `Bearer` and `Basic` credentials lose their value (also after a no-break space).
+5. `Bearer` and `Basic` credentials lose their value (also after a no-break space, or a `+` that a form encoding
+   writes for a space: `Bearer+value`).
 6. Header lines `Cookie:`, `Set-Cookie:`, `Authorization:`, `Proxy-Authorization:`, `X-...Key:`, `X-...Token:`,
    `X-...Secret:`, `X-...Signature:` and any name ending in `-Key`, `-Token`, `-Secret` or `-Signature`
    (`Ocp-Apim-Subscription-Key:`), also as a quoted JSON name, lose their value up to the end of the line, or a quoted
@@ -123,18 +131,23 @@ against the server's rules, and by `node tests/redaction-cases.mjs` (no dependen
    `passphrase`, `pwd`, `signature`, `sig`, `credential`, `sas`, `cookie`, `session id`, `sessid` (`PHPSESSID=`) or
    `authorization`, whatever comes before (`client_secret=`, `X-Amz-Signature=`, `AccountKey=`...), lose their value;
    also with a quoted name (`"password" = "value"`). Every one of these names may also follow the `\u0026` System.Text.Json
-   writes for `&` (`?state=1\u0026code=`, `a=1\u0026sid=`) or a percent-encoded character (`%26pass=`), and end with the
+   writes for `&` (`?state=1\u0026code=`, `a=1\u0026sid=`), an escaped control character in a JSON string
+   (`line\npass=`, `\tsid=`) or a percent-encoded character (`%26pass=`), and end with the
    index a parameter log adds (`@__password_0=`, `__secret_1=`). A quoted value that starts a PEM block
    (`@password='-----BEGIN PRIVATE KEY-----`, also after `Password=` in a connection string) runs over its lines to its
-   `-----END ...-----` line.
+   `-----END ...-----` line and its closing quote, with anything glued after it up to a delimiter.
 9. The same names as a quoted JSON name (`"client_secret": value`) lose their value: a quoted one up to its closing
    quote, an unquoted one (a number, `true`, `null`) up to the next `,`, `}` or `]`. So do they inside a JSON string,
    once or twice escaped, as a logged `JSON.stringify` body carries them (`\"password\":\"value\"`): the value ends
-   at its own closing escaped quote, its escaped quotes, commas and braces included.
+   at its own closing escaped quote, its escaped quotes, commas and braces included. And so do they in a CSV field,
+   which doubles the quotes of the JSON text it holds (`"{""password"": ""value""}"`): the value ends at its closing
+   doubled quote.
 10. A **word** (a run of characters without a space, a tab or a line break) that carries an encoding is decoded in a
-    copy: percent-encoded bytes (`%3D`, three levels deep: `%25253D`), `\uXXXX` escapes after any run of backslashes
+    copy: percent-encoded bytes (`%3D`, a percent sign encoded at any depth at once: `%2525253D`), `\uXXXX` escapes after any run of backslashes
     escaped slashes and escaped quotes (`\u0027`, `\\u0026`, `\/`, the `\\\"` of JSON escaped three times), HTML character references (`&#39;`, `&#x27;`, `&quot;`,
-    `&amp;`...) and the quote a shell writes inside a quoted word (`'"'"'`, `'\''`). When rules 1 to 9 and 11 take
+    `&amp;`, the HTML5 `&equals;`, `&colon;`, `&sol;`, `&quest;`, `&num;`... and, as a browser reads them, numeric
+    references and `&quot`, `&amp`, `&lt`, `&gt` without their semicolon) and the quote a shell writes inside a quoted
+    word (`'"'"'`, `'\''`), three rounds of these at most. When rules 1 to 9 and 11 take
     something out of that copy, the **whole word** is replaced by `[redacted]`: an address carried by another
     (`?next=%2Fcb%3Fcode%3D...`, `redirect_uri=...%3Faccess_token%3D...`) goes whole, whatever surrounds its value
     (`30|...%3Dp'secret|200`, `1,...%3Dv,Bearer x`, `'...%3Dp'"'"'secret'`, `href="...%3Dp&#x27;secret"`), and so
@@ -142,8 +155,12 @@ against the server's rules, and by `node tests/redaction-cases.mjs` (no dependen
     `https://user:pw\u0040host`). This pass runs after the rules: the names they anchor on (`Bearer`,
     `Authorization:`, `secret:`, `-----BEGIN`) were handled before a word that swallows them is replaced, so
     `1,...%3Dv,Bearer x` becomes `[redacted] [redacted]`. A word with no encoding, or whose secrets are already
-    `[redacted]`, stays as the rules left it; a name whose value is the next word (`path%26pass: x`) is not a secret
-    of its word. Accepted limit: the pass reads one word at a time, so an encoded value holding a space loses only
+    `[redacted]`, stays as the rules left it. A space or line break an encoding stands for inside the word
+    (`password%0Avalue`, `token&Tab;value`) is also read as a `: ` separator, in a second copy: when the rules take
+    something out of that one, the word goes too. A word whose copy ends with a name and its separator
+    (`password&colon;`, `{&quot;password&quot;:`, `password\u003D`) leaves its value to the next word on the same line,
+    which is replaced whole (unless the rules already made it `[redacted]`): `password&colon; secret` becomes
+    `password&colon; [redacted]`. Accepted limit: the pass reads one word at a time, so an encoded value holding a space loses only
     its first word (`%3Fpassword%3Dtwo%20words` goes whole, `password%3Dtwo words` keeps `words`; JSON escaped three
     times keeps what follows a space in its value). The price is fidelity: a whole cell, attribute or JSON line goes with its secret
     (`INSERT INTO "t" [redacted] [redacted]');`), the safe side.
@@ -151,7 +168,11 @@ against the server's rules, and by `node tests/redaction-cases.mjs` (no dependen
     `secret`, `token`, `apikey`, `api_key`, `api-key`, `private_key` or `credential` (`client_secret:`,
     `access_token:`...), or is `pass`, `jwt`, `sid` or `otp` not glued to a letter or digit before it (`db_pass:`,
     `otp: 123456`, `user_sid:`, also after `\u0026` or `%26`), lose their value; `primary key: id`, `bypass: true`,
-    `sidebar: open`, `xsid: 1` and `otps: 2` stay. Not recognised by name (accepted limits): `totp:`, `hotp:`
+    `sidebar: open`, `xsid: 1` and `otps: 2` stay. The same names lose their value after a `|` when they start their
+    line (`psql -x` writes `password | value`; `cat passwd | grep root` stays), and after a space when they are a
+    command line option (`--password value`, `--password "two words"`). Not recognised by name (accepted limits): a name
+    and its value separated by a space only in free text (`password hunter2`: a description that names the password
+    field would lose its next word), `totp:`, `hotp:`
     and `otp_code:` (the short name glued to a letter, or followed by a word), and a name separated from its colon by
     a Unicode space other than the no-break space (U+2003, U+202F, U+3000) or followed by a full-width colon (U+FF1A).
 
@@ -161,7 +182,7 @@ name, `:` and a space (`&state=1`, `; theme=dark`, `#key=zz`, ` user=bob`, `, us
 character belongs to the secret: `password: a#b&c;d e`, `password=a'b"c` and `token=a&b&state=1` lose `a#b&c;d e`,
 `a'b"c` and `a&b`. A **quoted value** (`"..."` or `'...'`, escaped `\"` and doubled `""` quotes included; an unclosed
 quote runs to the end of the line) ends at its closing quote, with any character glued after it up to a delimiter. A
-value an earlier pass already replaced, `[redacted]` followed by a delimiter or the end, is taken whole like a quoted
+value an earlier pass already replaced, `[redacted]` followed by a delimiter, an escape (`\n`, `\"`, `\\`) or the end, is taken whole like a quoted
 value: the server redacts again what the browser sent, and a second pass changes nothing (a test checks it on every
 shared case, on both sides).
 

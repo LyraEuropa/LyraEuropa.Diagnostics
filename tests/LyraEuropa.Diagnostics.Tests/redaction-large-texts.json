@@ -29,5 +29,10 @@
   { "name": "encoded words", "prefix": "", "unit": "https://h/r?next=%2Fcb%3Fcode%3Dp's3cr3t ", "length": 1270000, "secrets": ["s3cr3t"] },
   { "name": "one long encoded word", "prefix": "x", "unit": "%2525%27&#x27;'\"'\"'&amp;", "length": 1270000, "secrets": [] },
   { "name": "backslash runs", "prefix": "", "unit": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\x", "length": 1270000, "secrets": [] },
-  { "name": "quoted key blocks", "prefix": "", "unit": "@password='-----BEGIN PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n", "length": 1270000, "secrets": ["MIIEowIBAAKCAQEA"] }
+  { "name": "quoted key blocks", "prefix": "", "unit": "@password='-----BEGIN PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n", "length": 1270000, "secrets": ["MIIEowIBAAKCAQEA"] },
+  { "name": "pipe separated names", "prefix": "", "unit": "password | ", "length": 1270000, "secrets": [] },
+  { "name": "option names", "prefix": "", "unit": "--token ", "length": 1270000, "secrets": [] },
+  { "name": "doubled quotes", "prefix": "{\"\"password\"\": \"\"s3cr3t", "unit": "\"\"a\"", "length": 1270000, "secrets": ["s3cr3t"] },
+  { "name": "quote references", "prefix": "", "unit": "&quot;&#34;&#x27;&quot&#0039", "length": 1270000, "secrets": [] },
+  { "name": "encoded names before a space", "prefix": "", "unit": "password&colon; ", "length": 1270000, "secrets": [] }
 ]

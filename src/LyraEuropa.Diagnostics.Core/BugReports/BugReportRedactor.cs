@@ -81,7 +81,33 @@ public static partial class BugReportRedactor
 
     /// <summary>Whether a property called <paramref name="name"/> holds a secret.</summary>
     /// <param name="name">The property's name.</param>
-    public static bool IsSensitiveName(string name) => SensitiveName().IsMatch(name ?? "");
+    public static bool IsSensitiveName(string name) => SensitiveName().IsMatch(Folded(name ?? ""));
+
+    /// <summary>The letters outside ASCII that the case-insensitive rules would not equate with the ASCII letter they
+    /// stand for: the long s (U+017F, an <c>s</c>), the dotless i (U+0131, an <c>i</c>) and the dotted capital I (U+0130,
+    /// an <c>I</c>). The Kelvin sign needs nothing here: .NET already matches it as a <c>k</c>.</summary>
+    private static readonly SearchValues<char> FoldedLetters = SearchValues.Create("\u017F\u0131\u0130");
+
+    /// <summary><paramref name="text"/> with its <see cref="FoldedLetters"/> read as the ASCII letter they stand for,
+    /// character for character: <c>paſsword</c> reads <c>password</c>.</summary>
+    internal static string Folded(string text)
+    {
+        if (text.AsSpan().IndexOfAny(FoldedLetters) < 0)
+            return text;
+        return string.Create(text.Length, text, static (span, source) =>
+        {
+            for (var i = 0; i < source.Length; i++)
+            {
+                span[i] = source[i] switch
+                {
+                    '\u017F' => 's',
+                    '\u0131' => 'i',
+                    '\u0130' => 'I',
+                    var other => other,
+                };
+            }
+        });
+    }
 
     /// <summary>The longest part of a text the rules read: past it, the rest of the text is dropped before the
     /// redaction, so a huge string in a report costs the same as a long one.</summary>
@@ -119,16 +145,52 @@ public static partial class BugReportRedactor
     /// <paramref name="text"/> with each word that hides a secret behind an encoding replaced whole by
     /// <see cref="Redacted"/>: a copy of the word is decoded (see <see cref="Decoded"/>), and when the rules take
     /// something out of that copy (a marker they only add, after a name whose value is the next word, takes nothing
-    /// out), the word goes. The rules already ran on the text, so the names they anchor on (<c>Bearer</c>,
+    /// out), the word goes; so does it when they take something out of the copy read with its decoded spaces as
+    /// separators (see <see cref="TakesFromSpaced"/>). When the copy ends with a name and its separator
+    /// (<c>password&amp;colon;</c>), its value is the next word on the same line: that word is replaced whole, unless it
+    /// already starts with <see cref="Redacted"/>. The rules already ran on the text, so the names they anchor on (<c>Bearer</c>,
     /// <c>Authorization:</c>, <c>secret:</c>) were handled before a word that swallows them is replaced; a word with no
     /// encoding is left as the rules left it. Both regular expressions of this pass are a single linear scan, without
     /// backtracking.
     /// </summary>
-    internal static string RedactEncodedWords(string text) => Words().Replace(text, static word =>
+    internal static string RedactEncodedWords(string text)
     {
-        var decoded = Decoded(word.Value);
-        return decoded != word.Value && WithoutMarkers(Apply(TextRules(), decoded)) != WithoutMarkers(decoded) ? Redacted : word.Value;
-    });
+        var valueNext = false;
+        var end = 0;
+        return Words().Replace(text, word =>
+        {
+            var follows = valueNext && text.AsSpan(end, word.Index - end).IndexOfAny('\r', '\n') < 0;
+            valueNext = false;
+            end = word.Index + word.Length;
+            if (follows)
+                return word.Value.StartsWith(Redacted, StringComparison.Ordinal) ? word.Value : Redacted;
+            var decoded = Decoded(word.Value);
+            if (decoded == word.Value)
+                return word.Value;
+            var applied = Apply(TextRules(), decoded);
+            if (WithoutMarkers(applied) != WithoutMarkers(decoded) || TakesFromSpaced(decoded))
+                return Redacted;
+            valueNext = applied.EndsWith(Redacted, StringComparison.Ordinal) && !decoded.EndsWith(Redacted, StringComparison.Ordinal);
+            return word.Value;
+        });
+    }
+
+    /// <summary>Whether the rules take something out of <paramref name="decoded"/>, a decoded word, once each run of the
+    /// spaces and line breaks its encodings stood for (<c>password%0Avalue</c>, <c>token&amp;Tab;value</c>) reads as a
+    /// <c>: </c> separator: a word holds no space as written, so these all come from an encoding.</summary>
+    private static bool TakesFromSpaced(string decoded)
+    {
+        if (decoded.AsSpan().IndexOfAny(DecodedSpaces) < 0)
+            return false;
+        var spaced = Spaces().Replace(decoded, ": ");
+        return WithoutMarkers(Apply(TextRules(), spaced)) != WithoutMarkers(spaced);
+    }
+
+    /// <summary>The spaces and line breaks an encoding may stand for in a decoded word.</summary>
+    private static readonly SearchValues<char> DecodedSpaces = SearchValues.Create(" \t\r\n\f\v\u00A0");
+
+    [GeneratedRegex(BugReportRedactionPatterns.Spaces, RegexOptions.CultureInvariant)]
+    private static partial Regex Spaces();
 
     /// <summary><paramref name="text"/> without its <see cref="Redacted"/> markers.</summary>
     private static string WithoutMarkers(string text) => text.Replace(Redacted, "", StringComparison.Ordinal);
@@ -165,11 +227,25 @@ public static partial class BugReportRedactor
         }
         return groups[5].Value switch
         {
-            "quot" => "\"",
+            "quot" or "QUOT" => "\"",
             "apos" => "'",
-            "amp" => "&",
-            "lt" => "<",
-            "gt" => ">",
+            "amp" or "AMP" => "&",
+            "lt" or "LT" => "<",
+            "gt" or "GT" => ">",
+            "equals" => "=",
+            "colon" => ":",
+            "sol" => "/",
+            "quest" => "?",
+            "num" => "#",
+            "semi" => ";",
+            "comma" => ",",
+            "period" => ".",
+            "lowbar" => "_",
+            "percnt" => "%",
+            "plus" => "+",
+            "Tab" => "\t",
+            "NewLine" => "\n",
+            "nbsp" => "\u00A0",
             _ => match.Value[0] == '\\' ? match.Value[^1..] : "'",
         };
     }
@@ -232,17 +308,28 @@ public static partial class BugReportRedactor
     /// the backslash itself and is read as written.</item>
     /// </list>
     /// Any other escape is read as written: <c>&amp;</c>, <c>:</c>, <c>=</c>, a space or a line break written as an
-    /// escape never ends a value early.
+    /// escape never ends a value early. The HTML character references of a quote (see <see cref="QuoteEntityAt"/>) are
+    /// read as an escaped quote too (<c>{&amp;quot;password&amp;quot;: &amp;quot;v&amp;quot;}</c> reads as the escaped
+    /// JSON <c>{\"password\": \"v\"}</c>), and the <see cref="FoldedLetters"/> as the ASCII letter they stand for.
     /// </summary>
     private static (string Subject, List<int>? Map) Readable(string text)
     {
-        if (!text.Contains("\\u", StringComparison.Ordinal) && !text.Contains("\\/", StringComparison.Ordinal))
+        text = Folded(text);
+        if (!text.Contains("\\u", StringComparison.Ordinal) && !text.Contains("\\/", StringComparison.Ordinal) && !text.Contains('&', StringComparison.Ordinal))
             return (text, null);
         var subject = new StringBuilder(text.Length);
         var map = new List<int>(text.Length + 1);
         var index = 0;
         while (index < text.Length)
         {
+            if (text[index] == '&' && QuoteEntityAt(text, index) is var (quote, entityLength) && entityLength > 0)
+            {
+                subject.Append('\\').Append(quote);
+                map.Add(index);
+                map.Add(index);
+                index += entityLength;
+                continue;
+            }
             if (text[index] != '\\')
             {
                 subject.Append(text[index]);
@@ -267,6 +354,36 @@ public static partial class BugReportRedactor
         }
         map.Add(text.Length);
         return (subject.ToString(), map);
+    }
+
+    /// <summary>
+    /// The quote an HTML character reference at <paramref name="index"/> stands for, with its length: <c>&amp;quot;</c>,
+    /// <c>&amp;apos;</c>, <c>&amp;#34;</c>, <c>&amp;#39;</c>, <c>&amp;#x22;</c>, <c>&amp;#x27;</c> (leading zeros and
+    /// either case of the <c>x</c> and the digits allowed), and <c>&amp;quot</c> or a numeric one without its semicolon,
+    /// as a browser reads them; a length of 0 for anything else.
+    /// </summary>
+    private static (char Quote, int Length) QuoteEntityAt(string text, int index)
+    {
+        var rest = text.AsSpan(index);
+        if (rest.StartsWith("&quot", StringComparison.Ordinal) || rest.StartsWith("&QUOT", StringComparison.Ordinal))
+            return ('"', rest.Length > 5 && rest[5] == ';' ? 6 : 5);
+        if (rest.StartsWith("&apos;", StringComparison.Ordinal))
+            return ('\'', 6);
+        if (!rest.StartsWith("&#", StringComparison.Ordinal))
+            return ('\0', 0);
+        var hex = rest.Length > 2 && rest[2] is 'x' or 'X';
+        var start = hex ? 3 : 2;
+        var digits = rest[start..].IndexOfAnyExcept(hex ? "0123456789abcdefABCDEF" : "0123456789") is var count and >= 0 ? count : rest.Length - start;
+        if (digits is 0 or > 7)
+            return ('\0', 0);
+        var code = int.Parse(rest.Slice(start, digits), hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None, CultureInfo.InvariantCulture);
+        var length = start + digits + (start + digits < rest.Length && rest[start + digits] == ';' ? 1 : 0);
+        return code switch
+        {
+            34 => ('"', length),
+            39 => ('\'', length),
+            _ => ('\0', 0),
+        };
     }
 
     /// <summary>How many backslashes a run of <paramref name="run"/> of them followed by an escape of
