@@ -1,14 +1,25 @@
 <!-- SPDX-License-Identifier: EUPL-1.2 -->
+```text
+██████╗ ██╗ █████╗  ██████╗ ███╗   ██╗ ██████╗ ███████╗████████╗██╗ ██████╗███████╗
+██╔══██╗██║██╔══██╗██╔════╝ ████╗  ██║██╔═══██╗██╔════╝╚══██╔══╝██║██╔════╝██╔════╝
+██║  ██║██║███████║██║  ███╗██╔██╗ ██║██║   ██║███████╗   ██║   ██║██║     ███████╗
+██║  ██║██║██╔══██║██║   ██║██║╚██╗██║██║   ██║╚════██║   ██║   ██║██║     ╚════██║
+██████╔╝██║██║  ██║╚██████╔╝██║ ╚████║╚██████╔╝███████║   ██║   ██║╚██████╗███████║
+╚═════╝ ╚═╝╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝ ╚═════╝ ╚══════╝   ╚═╝   ╚═╝ ╚═════╝╚══════╝
+            Performance  ·  Logs  ·  Bug reports  ·  Remote assistance
+```
+
 # LyraEuropa.Diagnostics
 
-A Razor class library that adds **a request performance page**, **an application logs page** and **bug reports** (a
-"Report a bug" entry with a page screenshot, and a Bugs page) to an ASP.NET Core application, kept to the bare minimum:
+A Razor class library that adds **a request performance page**, **an application logs page**, **bug reports** (a
+"Report a bug" entry with a page screenshot, and a Bugs page) and **remote assistance** (a live, read-only view of a
+user's page, opened with a one-time code) to an ASP.NET Core application, kept to the bare minimum:
 **no theme, no styling, no third-party NuGet dependency**, with a collector memory budget of 2 MiB by default.
 Licensed under EUPL-1.2, in three NuGet packages:
 
 | Package | For | Holds |
 |---|---|---|
-| `LyraEuropa.Diagnostics` | an ASP.NET Core host | the pages and their endpoints (`MapLyraPerformance`, `MapLyraLogs`, `MapLyraBugReports`), antiforgery, `AddLyraPerformance`, `AddLyraLogs`, `AddLyraBugReports`; depends on Core |
+| `LyraEuropa.Diagnostics` | an ASP.NET Core host | the pages and their endpoints (`MapLyraPerformance`, `MapLyraLogs`, `MapLyraBugReports`, `MapLyraRemoteAssistance`), antiforgery, `AddLyraPerformance`, `AddLyraLogs`, `AddLyraBugReports`, `AddLyraRemoteAssistance`; depends on Core |
 | `LyraEuropa.Diagnostics.Core` | any host, a Blazor Hybrid application included | the recorder, the operations API, the `LyraPerformanceView` component, the file logger, the log reading services, the bug report dialog and menu item, store and outbox; no ASP.NET Core shared framework |
 | `LyraEuropa.Diagnostics.Maui` | a .NET MAUI Blazor Hybrid application on Windows | one registration call (`UseLyraDiagnostics`): file logs in the application data folder, the log reading services, the recorder started at application start, the save dialog export; depends on Core |
 
@@ -476,7 +487,7 @@ events as they are.
   `Microsoft.Testing.Extensions.TrxReport` (MIT). `node tests/remote-assistance-serializer.mjs` checks the masking of the
   remote assistance browser script with Node.js 18 or later, no package.
 - Development only: `dotnet-reportgenerator-globaltool` (Apache-2.0), a local tool pinned in `.config/dotnet-tools.json`
-  that merges the coverage reports for `-c`; restored on demand, no global install needed.
+  that merges coverage reports for a local coverage run (continuous integration does not use it); restored on demand, no global install needed.
 
 ## Development
 

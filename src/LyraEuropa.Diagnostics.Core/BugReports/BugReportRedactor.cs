@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Buffers;
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -209,46 +210,69 @@ public static partial class BugReportRedactor
         return word;
     }
 
+    /// <summary>The groups of <see cref="BugReportRedactionPatterns.Decode"/> that hold a character code, with the way
+    /// each is written: the byte, the <c>\u</c> code and the hexadecimal reference in hexadecimal, the decimal reference
+    /// in decimal.</summary>
+    private static readonly (int Group, NumberStyles Style)[] CodeGroups =
+    [
+        (1, NumberStyles.AllowHexSpecifier),
+        (2, NumberStyles.AllowHexSpecifier),
+        (4, NumberStyles.AllowHexSpecifier),
+        (3, NumberStyles.None),
+    ];
+
+    /// <summary>The characters the named HTML references of <see cref="BugReportRedactionPatterns.Decode"/> stand for.</summary>
+    private static readonly FrozenDictionary<string, string> NamedCharacters = new Dictionary<string, string>
+    {
+        ["quot"] = "\"",
+        ["QUOT"] = "\"",
+        ["apos"] = "'",
+        ["amp"] = "&",
+        ["AMP"] = "&",
+        ["lt"] = "<",
+        ["LT"] = "<",
+        ["gt"] = ">",
+        ["GT"] = ">",
+        ["equals"] = "=",
+        ["colon"] = ":",
+        ["sol"] = "/",
+        ["quest"] = "?",
+        ["num"] = "#",
+        ["semi"] = ";",
+        ["comma"] = ",",
+        ["period"] = ".",
+        ["lowbar"] = "_",
+        ["percnt"] = "%",
+        ["plus"] = "+",
+        ["Tab"] = "\t",
+        ["NewLine"] = "\n",
+        ["nbsp"] = "\u00A0",
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
     /// <summary>The character an encoding stands for, or the encoding as written when it is a character reference past
     /// U+FFFF.</summary>
     private static string DecodedCharacter(Match match)
     {
-        var groups = match.Groups;
-        if (groups[1].Success || groups[2].Success || groups[4].Success)
-        {
-            var hex = groups[1].Success ? groups[1].Value : groups[2].Success ? groups[2].Value : groups[4].Value;
-            var code = int.Parse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+        if (CodeOf(match.Groups) is { } code)
             return code <= 0xFFFF ? ((char)code).ToString() : match.Value;
-        }
-        if (groups[3].Success)
-        {
-            var code = int.Parse(groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture);
-            return code <= 0xFFFF ? ((char)code).ToString() : match.Value;
-        }
-        return groups[5].Value switch
-        {
-            "quot" or "QUOT" => "\"",
-            "apos" => "'",
-            "amp" or "AMP" => "&",
-            "lt" or "LT" => "<",
-            "gt" or "GT" => ">",
-            "equals" => "=",
-            "colon" => ":",
-            "sol" => "/",
-            "quest" => "?",
-            "num" => "#",
-            "semi" => ";",
-            "comma" => ",",
-            "period" => ".",
-            "lowbar" => "_",
-            "percnt" => "%",
-            "plus" => "+",
-            "Tab" => "\t",
-            "NewLine" => "\n",
-            "nbsp" => "\u00A0",
-            _ => match.Value[0] == '\\' ? match.Value[^1..] : "'",
-        };
+        return NamedCharacters.GetValueOrDefault(match.Groups[5].Value) ?? QuoteOf(match.Value);
     }
+
+    /// <summary>The character code a byte, <c>\u</c> or numeric reference encoding holds; null for a named or a quote
+    /// encoding.</summary>
+    private static int? CodeOf(GroupCollection groups)
+    {
+        foreach (var (group, style) in CodeGroups)
+        {
+            if (groups[group].Success)
+                return int.Parse(groups[group].Value, style, CultureInfo.InvariantCulture);
+        }
+        return null;
+    }
+
+    /// <summary>The quote an escaped quote (<c>\"</c>, any number of backslashes) or a shell-quoted quote
+    /// (<c>'"'"'</c>, <c>'\''</c>) stands for: the last character of an escape, else a single quote.</summary>
+    private static string QuoteOf(string encoding) => encoding[0] == '\\' ? encoding[^1..] : "'";
 
     /// <summary>
     /// <paramref name="rule"/> run on <paramref name="text"/> read with its escapes decoded, each match replaced in the
@@ -365,26 +389,51 @@ public static partial class BugReportRedactor
     private static (char Quote, int Length) QuoteEntityAt(string text, int index)
     {
         var rest = text.AsSpan(index);
+        var named = NamedQuoteAt(rest);
+        return named.Length > 0 ? named : NumericQuoteAt(rest);
+    }
+
+    /// <summary>The quote a named reference at the start of <paramref name="rest"/> stands for (<c>&amp;quot</c>,
+    /// <c>&amp;QUOT</c>, <c>&amp;apos;</c>), with its length; a length of 0 for anything else.</summary>
+    private static (char Quote, int Length) NamedQuoteAt(ReadOnlySpan<char> rest)
+    {
         if (rest.StartsWith("&quot", StringComparison.Ordinal) || rest.StartsWith("&QUOT", StringComparison.Ordinal))
             return ('"', rest.Length > 5 && rest[5] == ';' ? 6 : 5);
-        if (rest.StartsWith("&apos;", StringComparison.Ordinal))
-            return ('\'', 6);
+        return rest.StartsWith("&apos;", StringComparison.Ordinal) ? ('\'', 6) : ('\0', 0);
+    }
+
+    /// <summary>The quote a numeric reference at the start of <paramref name="rest"/> stands for (decimal 34 or 39,
+    /// hexadecimal 22 or 27, up to 7 digits, leading zeros allowed), with its length; a length of 0 for anything
+    /// else.</summary>
+    private static (char Quote, int Length) NumericQuoteAt(ReadOnlySpan<char> rest)
+    {
         if (!rest.StartsWith("&#", StringComparison.Ordinal))
             return ('\0', 0);
         var hex = rest.Length > 2 && rest[2] is 'x' or 'X';
         var start = hex ? 3 : 2;
-        var digits = rest[start..].IndexOfAnyExcept(hex ? "0123456789abcdefABCDEF" : "0123456789") is var count and >= 0 ? count : rest.Length - start;
+        var digits = DigitCount(rest[start..], hex);
         if (digits is 0 or > 7)
             return ('\0', 0);
         var code = int.Parse(rest.Slice(start, digits), hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None, CultureInfo.InvariantCulture);
         var length = start + digits + (start + digits < rest.Length && rest[start + digits] == ';' ? 1 : 0);
-        return code switch
-        {
-            34 => ('"', length),
-            39 => ('\'', length),
-            _ => ('\0', 0),
-        };
+        return QuoteOfCode(code) is var quote and not '\0' ? (quote, length) : ('\0', 0);
     }
+
+    /// <summary>The number of leading digits of <paramref name="text"/>, hexadecimal or decimal.</summary>
+    private static int DigitCount(ReadOnlySpan<char> text, bool hex)
+    {
+        var count = text.IndexOfAnyExcept(hex ? "0123456789abcdefABCDEF" : "0123456789");
+        return count >= 0 ? count : text.Length;
+    }
+
+    /// <summary>The quote a character code stands for (34 the double quote, 39 the single quote); <c>\0</c> for any
+    /// other.</summary>
+    private static char QuoteOfCode(int code) => code switch
+    {
+        34 => '"',
+        39 => '\'',
+        _ => '\0',
+    };
 
     /// <summary>How many backslashes a run of <paramref name="run"/> of them followed by an escape of
     /// <paramref name="character"/> is read with (see <see cref="Readable"/>); -1 when the run is read as written.</summary>
