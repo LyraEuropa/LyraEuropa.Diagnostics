@@ -6,9 +6,9 @@
 // repository and finds no file passes vacuously, so an empty scan is reported as a failure.
 //
 // Build output, pipeline work directories (.pipeline-cache, .pipeline-artifacts) and nested checkouts (.git,
-// .worktrees, .claude/worktrees) are skipped: a nested checkout is another branch's code and changes under the scan,
-// and a pipeline work directory holds third-party files. The repository root is the folder
-// holding global.json, found by walking up from the test binary, so no path constant is needed.
+// .worktrees, any folder named worktrees) are skipped: a nested checkout is another branch's code and changes under
+// the scan, and a pipeline work directory holds third-party files. The repository root is the folder holding
+// global.json, found by walking up from the test binary, so no path constant is needed.
 
 namespace LyraEuropa.Diagnostics.Tests;
 
@@ -53,6 +53,6 @@ internal static class RepositoryScan
             || file.Contains($"{separator}.pipeline-artifacts{separator}", StringComparison.OrdinalIgnoreCase)
             || file.Contains($"{separator}.git{separator}", StringComparison.OrdinalIgnoreCase)
             || file.Contains($"{separator}.worktrees{separator}", StringComparison.OrdinalIgnoreCase)
-            || file.Contains($"{separator}.claude{separator}worktrees{separator}", StringComparison.OrdinalIgnoreCase);
+            || file.Contains($"{separator}worktrees{separator}", StringComparison.OrdinalIgnoreCase);
     }
 }

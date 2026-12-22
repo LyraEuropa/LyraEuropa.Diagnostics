@@ -129,7 +129,7 @@
   { "text": "Bearer abc\\u002Bdefghij", "expected": "Bearer [redacted]" },
   { "text": "password=abc\\u000adef", "expected": "password=[redacted]" },
   { "text": "caf\\u00e9 token \\u0041", "expected": "caf\\u00e9 token \\u0041" },
-  { "text": "C:\\users\\uZZZZ token\\u00", "expected": "C:\\users\\uZZZZ token\\u00" },
+  { "text": "C:\\units\\uZZZZ token\\u00", "expected": "C:\\units\\uZZZZ token\\u00" },
   { "text": "{\"password\":\"correct \\u0022horse\\u0022 battery staple\"}", "expected": "{\"password\":[redacted]}" },
   { "text": "{\"password\":\"ab\\u0022cd efgh\"}", "expected": "{\"password\":[redacted]}" },
   { "text": "{\"password\":\"ab\\u0022, \\u0022x\\u0022:LEAK2\"}", "expected": "{\"password\":[redacted]}" },

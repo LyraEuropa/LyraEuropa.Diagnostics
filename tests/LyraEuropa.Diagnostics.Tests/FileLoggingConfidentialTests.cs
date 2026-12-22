@@ -12,8 +12,8 @@ namespace LyraEuropa.Diagnostics.Tests;
 /// <summary>The confidential mode of the file logger: the template only, no values, the exception's outline only.</summary>
 public sealed class FileLoggingConfidentialTests : IDisposable
 {
-    private const string SecretPath = @"C:\Users\x\secret";
-    private const string ExceptionMessage = @"The process cannot access the file 'C:\Users\x\secret\data.db'.";
+    private const string SecretPath = @"C:\Contoso\x\secret";
+    private const string ExceptionMessage = @"The process cannot access the file 'C:\Contoso\x\secret\data.db'.";
 
     private readonly TempLogFolder _folder = new();
 

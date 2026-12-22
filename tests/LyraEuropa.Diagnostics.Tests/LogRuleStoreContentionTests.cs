@@ -180,6 +180,50 @@ public sealed class LogRuleStoreContentionTests : IDisposable
         Assert.Equal("later", Assert.Single(store.Load().Rules).Pattern);
     }
 
+    // The first change is still inside when the second one's wait ends, so only the queue's bound can answer it.
+    [Fact]
+    public async Task AChangeAheadThatOutlastsTheQueueWait_LeavesTheNextOneNotSaved_AndWritesNothingOfIt()
+    {
+        using var capture = new WarningCapture();
+        using var loggers = new LoggerFactory([capture]);
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var moves = 0;
+        var directory = new LogDirectory(Options.Create(new LogsOptions { Directory = _folder.Path }), environment: null);
+        var store = new LogRuleStore(directory, loggers.CreateLogger<LogRuleStore>())
+        {
+            QueueTimeout = TimeSpan.FromMilliseconds(100),
+            Move = (from, to) =>
+            {
+                Interlocked.Increment(ref moves);
+                inside.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+                File.Move(from, to, overwrite: true);
+            },
+        };
+        var first = Task.Run(() => store.AddAsync("first", null, Ct), Ct);
+        LogRuleUpdate second;
+        bool firstStillInside;
+        try
+        {
+            Assert.True(inside.Wait(TimeSpan.FromSeconds(10), Ct));
+            second = await store.AddAsync("second", null, Ct);
+            firstStillInside = !first.IsCompleted;
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        Assert.Equal(LogRuleUpdate.WriteFailed, second);
+        Assert.True(firstStillInside, "The second change was answered only after the first one ended.");
+        Assert.Equal(LogRuleUpdate.Saved, await first);
+        Assert.Equal(1, moves);
+        Assert.Equal("first", Assert.Single(store.Load().Rules).Pattern);
+        Assert.Empty(TemporaryFiles());
+        Assert.StartsWith("Warning LyraEuropa.Diagnostics.Logs.LogRuleStore[1] ", Assert.Single(capture.Events), StringComparison.Ordinal);
+    }
+
     // Without a bound on the queue, the hundredth change behind a held file waited a hundred seconds, its thread blocked.
     [Fact]
     public async Task ChangesQueuedBehindAHeldFile_HoldNoThread_AreAllAnsweredSoon_AndNoneIsLostSilently()

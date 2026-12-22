@@ -142,7 +142,7 @@ public sealed class BugReportRedactorTests
     [InlineData("&#39;&#x27;&#X2F;&quot;&apos;&amp;&lt;&gt;", "''/\"'&<>")]
     [InlineData("&#128512;&#x1F600;&#12345678;", "&#128512;&#x1F600;&#12345678;")]
     [InlineData("'\"'\"'x'\\''", "'x'")]
-    [InlineData("C:\\users\\uZZZZ\\n", "C:\\users\\uZZZZ\\n")]
+    [InlineData("C:\\units\\uZZZZ\\n", "C:\\units\\uZZZZ\\n")]
     public void EncodedWords_AreDecodedInACopy(string word, string expected) => Assert.Equal(expected, BugReportRedactor.Decoded(word));
 
     [Fact]

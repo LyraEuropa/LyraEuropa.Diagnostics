@@ -87,8 +87,9 @@ internal sealed class LogRuleStore(LogDirectory directory, ILogger<LogRuleStore>
     /// <summary>The longest wait for whatever else holds the file open.</summary>
     private static readonly TimeSpan FileTimeout = TimeSpan.FromSeconds(1);
 
-    /// <summary>The longest wait for the changes ahead while they are being saved: only a very slow disk reaches it.</summary>
-    private static readonly TimeSpan QueueTimeout = TimeSpan.FromSeconds(10);
+    /// <summary>The longest wait for the changes ahead while they are being saved: only a very slow disk reaches it.
+    /// A test gives a shorter one.</summary>
+    internal TimeSpan QueueTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
     private static readonly Action<ILogger, string, Exception?> ChangeNotReached = LoggerMessage.Define<string>(
         LogLevel.Warning, new EventId(1, "LogRulesChangeNotReached"),

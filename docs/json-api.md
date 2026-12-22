@@ -221,7 +221,8 @@ moment (held by another process, not readable) is `503`; all three without a bod
   `{ "file": "app-20260131.json", "failed": false, "unreadableCount": 1, "lines": [3] }`. `failed` is `true` for a file
   that could not be read at all (held, not readable, deleted since the listing): the page is served without it.
   `unreadableCount` counts the lines that are not events (not JSON, no date, text cut inside a character) and `lines`
-  gives the first ten of their numbers.
+  gives the first ten of their numbers. `lines` is empty when the file was read from its end because of the byte budget
+  (`MaxBytesRead`): the numbers of its lines are then unknown.
 - `rulesError`: why the rules could not be read, else `null`. The path of the log folder is reduced to its name.
 - A log written by the file logger with `Confidential` set holds templates only, and the API answers what the file
   holds, as the page does.
