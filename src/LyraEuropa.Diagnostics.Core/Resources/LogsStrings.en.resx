@@ -78,7 +78,7 @@
   <data name="SizeMegabytes" xml:space="preserve"><value>{0} MB</value></data>
   <data name="RulesTitle" xml:space="preserve"><value>Exclusion rules</value></data>
   <data name="BackToJournal" xml:space="preserve"><value>Back to the journal</value></data>
-  <data name="RulesScope" xml:space="preserve"><value>A rule moves to &quot;Excluded lines&quot; the lines whose message contains the given text and, when a category is given, only in that category. The rules are saved in</value></data>
+  <data name="RulesScope" xml:space="preserve"><value>A rule moves to &quot;Excluded lines&quot; the lines whose message contains the given text and, when a category is given, only in that category (or, for a rule marked &quot;contains&quot;, in the categories whose name contains it). The rules are saved in</value></data>
   <data name="TruncatedCounts" xml:space="preserve"><value>The counts cover the most recent entries only: reading the files is capped.</value></data>
   <data name="NewRule" xml:space="preserve"><value>New rule</value></data>
   <data name="PatternLabel" xml:space="preserve"><value>Message text (required)</value></data>
@@ -90,6 +90,7 @@
   <data name="PatternColumn" xml:space="preserve"><value>Message text</value></data>
   <data name="CountColumn" xml:space="preserve"><value>Lines excluded</value></data>
   <data name="StateColumn" xml:space="preserve"><value>State</value></data>
+  <data name="CategoryContains" xml:space="preserve"><value>(contains)</value></data>
   <data name="AllCategories" xml:space="preserve"><value>(all)</value></data>
   <data name="Active" xml:space="preserve"><value>Active</value></data>
   <data name="Inactive" xml:space="preserve"><value>Disabled</value></data>
@@ -112,7 +113,7 @@
   <data name="RefusedPattern" xml:space="preserve"><value>The message text is required, and the text and the category are 1,000 characters at most.</value></data>
   <data name="RefusedConfirm" xml:space="preserve"><value>Tick the confirmation box to purge.</value></data>
   <data name="RefusedDays" xml:space="preserve"><value>The number of days must be a whole number of at least 1.</value></data>
-  <data name="RulesWriteFailed" xml:space="preserve"><value>The rules file could not be saved (read-only folder, full disk or locked file): the old one is kept.</value></data>
+  <data name="RulesWriteFailed" xml:space="preserve"><value>The rules file could not be saved (read-only folder, full disk or locked file, or too long a wait behind other changes): the old one is kept. Try again.</value></data>
   <data name="InvalidDate" xml:space="preserve"><value>The date is not valid (year-month-day hour:minute, in UTC).</value></data>
   <data name="ServiceFailed" xml:space="preserve"><value>The operation failed: {0}</value></data>
   <data name="FileGone" xml:space="preserve"><value>The file {0} no longer exists.</value></data>

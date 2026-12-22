@@ -259,9 +259,8 @@ public partial class LyraLogsView : IDisposable
             _message = new ViewMessage(L["RefusedDays"], IsError: true);
             return;
         }
-        var now = Time.GetUtcNow();
-        var old = _files.Where(file => LogDirectory.IsOlderThan(file.LastWriteUtc.UtcDateTime, _purgeDays, now)).ToList();
-        _purgeAsk = new PurgeQuestion(_purgeDays, old.Count, old.Sum(file => file.Length));
+        var (count, bytes) = LogPurge.Preview(_files, _purgeDays, Time.GetUtcNow());
+        _purgeAsk = new PurgeQuestion(_purgeDays, count, bytes);
         _message = null;
     }
 

@@ -12,7 +12,7 @@ namespace LyraEuropa.Diagnostics.Logs;
 /// a simple writer produces (<c>Timestamp</c>, <c>Level</c>, <c>Message</c> rendered, <c>Exception</c> and the other
 /// properties, <c>SourceContext</c> and <c>CorrelationId</c> say, at the top level; <c>RenderedMessage</c>,
 /// <c>MessageTemplate</c> and a <c>Properties</c> object win when present). A line that is not such an object, or
-/// whose timestamp is missing or unreadable, is refused (null), never thrown.
+/// whose timestamp is missing or unreadable, or that holds text no string can hold, is refused (null), never thrown.
 /// </summary>
 internal static class LogLineParser
 {
@@ -34,9 +34,11 @@ internal static class LogLineParser
             using var document = JsonDocument.Parse(line);
             return Read(document.RootElement);
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
-            // Not JSON (a torn write, a plain-text line): the reader counts it as unreadable.
+            // Not JSON (a torn write, a plain-text line), or JSON whose text is no text: half of a surrogate pair (an
+            // emoji cut in two by a writer that limits the length) or bytes that are not UTF-8, which the document only
+            // notices when a string is read, with an InvalidOperationException. The reader counts it as unreadable.
             return null;
         }
     }

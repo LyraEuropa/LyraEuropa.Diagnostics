@@ -78,7 +78,7 @@
   <data name="SizeMegabytes" xml:space="preserve"><value>{0} Mo</value></data>
   <data name="RulesTitle" xml:space="preserve"><value>Règles d&apos;exclusion</value></data>
   <data name="BackToJournal" xml:space="preserve"><value>Retour au journal</value></data>
-  <data name="RulesScope" xml:space="preserve"><value>Une règle range dans « Lignes exclues » les lignes dont le message contient le texte donné, et, si une catégorie est indiquée, seulement dans cette catégorie. Les règles sont enregistrées dans</value></data>
+  <data name="RulesScope" xml:space="preserve"><value>Une règle range dans « Lignes exclues » les lignes dont le message contient le texte donné, et, si une catégorie est indiquée, seulement dans cette catégorie (ou, pour une règle marquée « contient », dans les catégories dont le nom contient celle-ci). Les règles sont enregistrées dans</value></data>
   <data name="TruncatedCounts" xml:space="preserve"><value>Les comptes portent sur les entrées les plus récentes seulement : la lecture des fichiers est plafonnée.</value></data>
   <data name="NewRule" xml:space="preserve"><value>Nouvelle règle</value></data>
   <data name="PatternLabel" xml:space="preserve"><value>Texte du message (obligatoire)</value></data>
@@ -90,6 +90,7 @@
   <data name="PatternColumn" xml:space="preserve"><value>Texte du message</value></data>
   <data name="CountColumn" xml:space="preserve"><value>Lignes écartées</value></data>
   <data name="StateColumn" xml:space="preserve"><value>État</value></data>
+  <data name="CategoryContains" xml:space="preserve"><value>(contient)</value></data>
   <data name="AllCategories" xml:space="preserve"><value>(toutes)</value></data>
   <data name="Active" xml:space="preserve"><value>Active</value></data>
   <data name="Inactive" xml:space="preserve"><value>Désactivée</value></data>
@@ -112,7 +113,7 @@
   <data name="RefusedPattern" xml:space="preserve"><value>Le texte du message est obligatoire, et le texte comme la catégorie font 1 000 caractères au plus.</value></data>
   <data name="RefusedConfirm" xml:space="preserve"><value>Cochez la case de confirmation pour purger.</value></data>
   <data name="RefusedDays" xml:space="preserve"><value>Le nombre de jours doit être un entier d&apos;au moins 1.</value></data>
-  <data name="RulesWriteFailed" xml:space="preserve"><value>Le fichier de règles n&apos;a pas pu être enregistré (dossier en lecture seule, disque plein ou fichier verrouillé) : l&apos;ancien est conservé.</value></data>
+  <data name="RulesWriteFailed" xml:space="preserve"><value>Le fichier de règles n&apos;a pas pu être enregistré (dossier en lecture seule, disque plein ou fichier verrouillé, ou attente trop longue derrière d&apos;autres modifications) : l&apos;ancien est conservé. Réessayez.</value></data>
   <data name="InvalidDate" xml:space="preserve"><value>La date saisie n&apos;est pas valide (année-mois-jour heure:minute, en UTC).</value></data>
   <data name="ServiceFailed" xml:space="preserve"><value>L&apos;opération a échoué : {0}</value></data>
   <data name="FileGone" xml:space="preserve"><value>Le fichier {0} n&apos;existe plus.</value></data>

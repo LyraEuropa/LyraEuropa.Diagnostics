@@ -40,6 +40,24 @@ public sealed class LyraLogsViewRulesTests : IDisposable
 
     private async Task<LogRuleSet> StoredAsync() => await _harness.RuleStore.LoadAsync(Xunit.TestContext.Current.CancellationToken);
 
+    [Theory]
+    [InlineData("fr-FR", "Règles d'exclusion", "Health (contient)", "(ou, pour une règle marquée « contient »,")]
+    [InlineData("en-US", "Exclusion rules", "Health (contains)", "(or, for a rule marked \"contains\",")]
+    public async Task ARuleThatMatchesAPartOfTheCategory_SaysSo(string culture, string tab, string cell, string scope)
+    {
+        _harness.UseCulture(culture);
+        _harness.SeedApp();
+        await _harness.RuleStore.CreateAsync(new LogRuleDefinition("Heartbeat", "Health", CategoryMatch: LogCategoryMatch.Contains), Xunit.TestContext.Current.CancellationToken);
+        await _harness.RuleStore.CreateAsync(new LogRuleDefinition("Payment", "Shop"), Xunit.TestContext.Current.CancellationToken);
+        var view = _harness.Render();
+
+        view.FindAll("nav button").Single(button => button.TextContent.StartsWith(tab, StringComparison.Ordinal)).Click();
+
+        Eventually(view, () => Assert.Equal([cell, "Shop"],
+            view.FindAll("section table tbody tr").Select(row => row.QuerySelectorAll("td")[1].TextContent.Trim())));
+        Assert.Contains(scope, view.Find("section > p").TextContent, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ARuleIsAdded_ThroughTheStore_ListedAndAppliedToTheTabs()
     {

@@ -2,6 +2,52 @@
 
 Notable changes to this project are documented here, following the Keep a Changelog format.
 
+## [1.1.0]
+
+### Added
+
+- A JSON API for the logs, mapped by `MapLyraLogsApi(policy)`: files, entries with a stable key, filters, column
+  filters, sorting and paging over the journal and the excluded lines, exclusion rules with a preview, purge with a
+  preview and a confirmation, download, the capabilities of the source and a change signal
+  ([docs/json-api.md](docs/json-api.md)). `LyraLogsApiOptions`, or the `LyraLogs:Api` configuration section, turns
+  the rules, the purge or the download off and bounds the page size and the period. Its purge defaults to the
+  configured retention, not to the 30 days the logs page proposes. A route refuses a query parameter it does not know,
+  a query parameter given more than once, a body member it does not know or that is given twice, and a charset other
+  than UTF-8. Its capabilities name the log folder and the file pattern, never the path to the folder.
+- A JSON API for performance, mapped by `MapLyraPerformanceApi(policy)`: what the performance page shows, the window
+  and a change signal.
+- `LogEntry.Offset`, the byte of its file where an entry starts, and `LogPurge.Preview`, what a purge would delete.
+- `ILogRuleEditor`, implemented by the default rule store: create a rule, disabled if asked, and get it back with its
+  id; edit a rule in place. A rule may match its category as "contains" (`LogRule.CategoryMatch`,
+  `LogCategoryMatch.Contains`). Exact matching stays the default, and the rules already saved keep it. A host's own
+  `ILogRuleStore` keeps working unchanged. A rules file holding a `categoryMatch` this version does not know is
+  reported as unreadable and left as it is.
+
+### Changed
+
+- LyraEuropa.Diagnostics.Maui depends on Microsoft.Maui.Controls 11.0.20 (the MAUI sample also on
+  Microsoft.AspNetCore.Components.WebView.Maui 11.0.20 and Microsoft.Extensions.Logging.Debug 11.0.1). The build and
+  test tooling moves to xunit.v3 4.0.4 and ReportGenerator 5.6.4.
+
+### Fixed
+
+- Saving a rule no longer fails on Windows while the rules are being read, by a journal screen that polls for example
+  (also in 1.0.0). A change of the default store waits its turn behind the changes made before it, holding no thread, as
+  long as they are saved and at most ten seconds, then at most one second for another process holding the file. When a
+  change cannot be written, those waiting behind it fail with it. Each failure is reported, logged as a warning, and
+  keeps the old file.
+- One of the first requests of the process could answer 500 when two came at the same moment, on the remote assistance
+  endpoints (also in 1.0.0).
+- A JSON log line holding half of a surrogate pair (an emoji cut in two) or bytes that are not UTF-8 no longer makes the
+  whole journal fail: it is counted among the unreadable lines (also in 1.0.0).
+- Downloading a log file held by another process answers 503 instead of 500, a log folder deleted while it is listed reads
+  as an absent one, and a host instrument measurement too large to count in milliseconds is ignored (also in 1.0.0).
+
+### Downgrading
+
+1.0.x does not know `categoryMatch`: it reads a "contains" rule as "exact", and its next change to the rules writes the
+file without it. Keep a copy of the rules file before going back.
+
 ## [1.0.0]
 
 Formerly OmniEurope.Diagnostics. The packages are renamed LyraEuropa.Diagnostics.Core, LyraEuropa.Diagnostics and

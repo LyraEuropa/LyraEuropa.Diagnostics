@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
+using LyraEuropa.Diagnostics.Api;
 
 namespace LyraEuropa.Diagnostics.RemoteAssistance;
 
@@ -20,10 +21,10 @@ internal sealed class RemoteAssistanceHandlers(string pattern)
     /// <summary>How often a stream sends a keep-alive event when nothing changes, so proxies keep it open.</summary>
     internal static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(25);
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions Json = ApiAnswers.ReadOnly(new JsonSerializerOptions(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
+    });
 
     /// <summary><c>POST {pattern}/codes</c>: the user generates a code, their consent to be assisted.</summary>
     public IResult IssueCode(HttpContext context)

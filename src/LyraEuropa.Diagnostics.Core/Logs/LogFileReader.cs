@@ -123,7 +123,7 @@ internal static class LogFileReader
             var buffer = new byte[take];
             var read = await stream.ReadAtLeastAsync(buffer, take, throwOnEndOfStream: false, cancellationToken);
             var state = new FileState(file.Name, file.Name.EndsWith(TextExtension, StringComparison.OrdinalIgnoreCase),
-                new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero));
+                new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero), origin: fromEnd ? length - take : 0);
             ParseLines(buffer.AsMemory(0, read), fromEnd, startsOnLine, state, result, cancellationToken);
             return read;
         }
@@ -151,6 +151,7 @@ internal static class LogFileReader
             var end = text.Span[start..].IndexOf((byte)'\n');
             var complete = end >= 0;
             var line = text[start..(complete ? start + end : text.Length)];
+            file.LineOffset = file.Origin + start;
             start = complete ? start + end + 1 : text.Length;
             lineNumber++;
             ParseLine(line, complete, fromEnd ? null : lineNumber, file, result);
@@ -164,9 +165,15 @@ internal static class LogFileReader
         text.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? 3 : 0;
 
     /// <summary>One file while it is read: its kind, the last timestamp a text line gave, its unreadable lines.</summary>
-    private sealed class FileState(string name, bool text, DateTimeOffset lastWrite)
+    private sealed class FileState(string name, bool text, DateTimeOffset lastWrite, long origin)
     {
         public string Name { get; } = name;
+
+        /// <summary>The byte of the file the text read starts at.</summary>
+        public long Origin { get; } = origin;
+
+        /// <summary>The byte of the file the current line starts at.</summary>
+        public long LineOffset { get; set; }
 
         public bool Text { get; } = text;
 
@@ -211,7 +218,7 @@ internal static class LogFileReader
         var entry = LogLineParser.Parse(trimmed);
         if (entry is not null)
         {
-            result.Entries.Add(entry with { File = file.Name, Line = lineNumber, Sequence = result.Entries.Count });
+            Keep(entry, lineNumber, file, result);
             return;
         }
         if (!complete)
@@ -246,6 +253,10 @@ internal static class LogFileReader
         file.LastTimestamp = entry.Timestamp;
         // Only a timestamped line opens an entry: a file without any timestamp keeps one entry per line.
         file.OpenEntry = header is null ? null : result.Entries.Count;
-        result.Entries.Add(entry with { File = file.Name, Line = lineNumber, Sequence = result.Entries.Count });
+        Keep(entry, lineNumber, file, result);
     }
+
+    /// <summary>Adds an entry the current line of <paramref name="file"/> gave, with where it was read.</summary>
+    private static void Keep(LogEntry entry, int? lineNumber, FileState file, LogReadResult result) =>
+        result.Entries.Add(entry with { File = file.Name, Line = lineNumber, Sequence = result.Entries.Count, Offset = file.LineOffset });
 }

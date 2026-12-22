@@ -55,6 +55,9 @@ app.MapGet("/api/broken", (ILogger<Program> logger) =>
 
 app.MapLyraPerformance().RequireAuthorization("Admin");
 app.MapLyraLogs().RequireAuthorization("Admin");
+// The same figures and logs as JSON, for screens of your own.
+app.MapLyraPerformanceApi("Admin");
+app.MapLyraLogsApi("Admin");
 app.MapLyraBugReports("Admin");
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().RequireAuthorization();
 

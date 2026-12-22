@@ -82,7 +82,17 @@
                         var id = rule.Id.ToString(CultureInfo.InvariantCulture);
                         <tr>
                             <td><code>@rule.Pattern</code></td>
-                            <td>@if (rule.Category is not null) { <code>@rule.Category</code> } else { @L["AllCategories"] }</td>
+                            <td>
+                                @if (rule.Category is null)
+                                {
+                                    @L["AllCategories"]
+                                }
+                                else
+                                {
+                                    <code>@rule.Category</code>
+                                    @(rule.CategoryMatch == LogCategoryMatch.Contains ? " " + L["CategoryContains"].Value : "")
+                                }
+                            </td>
                             <td>@LogsFormat.Count(item.Count)</td>
                             <td>@(rule.Enabled ? L["Active"] : L["Inactive"])</td>
                             <td>

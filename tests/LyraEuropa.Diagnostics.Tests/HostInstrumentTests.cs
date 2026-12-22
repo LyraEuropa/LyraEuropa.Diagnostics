@@ -46,12 +46,13 @@ public sealed class HostInstrumentTests
     [Fact]
     public void AMeasurementWithoutAUsableName_OrDuration_IsIgnored()
     {
-        using var listening = Listen();
+        using var listening = Listen(unit: "s");
 
         listening.Histogram.Record(10);
         listening.Histogram.Record(10, new KeyValuePair<string, object?>("operation", " "));
         listening.Histogram.Record(10, new KeyValuePair<string, object?>("operation", 42));
         listening.Histogram.Record(-1, new KeyValuePair<string, object?>("operation", "Import"));
+        listening.Histogram.Record(double.MaxValue, new KeyValuePair<string, object?>("operation", "Import"));
         listening.Histogram.Record(double.NaN, new KeyValuePair<string, object?>("operation", "Import"));
 
         Assert.Equal(0, listening.Test.Recorder.Summarize().SampleCount);

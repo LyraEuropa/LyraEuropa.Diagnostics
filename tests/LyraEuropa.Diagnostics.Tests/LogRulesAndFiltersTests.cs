@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Text;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using LyraEuropa.Diagnostics.Logs;
@@ -15,6 +18,8 @@ public sealed class LogRulesAndFiltersTests : IDisposable
     private readonly TempLogFolder _folder = new();
 
     public void Dispose() => _folder.Dispose();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static LogEntry Entry(string message, LogSeverity level = LogSeverity.Information, string? category = null,
         string? exception = null, string? correlation = null, int minutes = 0, long sequence = 0) =>
@@ -124,26 +129,25 @@ public sealed class LogRulesAndFiltersTests : IDisposable
         var store = new LogRuleStore(Directory());
         var tooLong = new string('a', LogRule.MaxLength + 1);
 
-        Assert.Throws<ArgumentException>(() => store.Add(tooLong, null));
-        Assert.Throws<ArgumentException>(() => store.Add("ok", tooLong));
-        await Assert.ThrowsAsync<ArgumentException>(() => ((ILogRuleStore)store).AddAsync(tooLong, null, TestContext.Current.CancellationToken));
-        Assert.Equal(LogRuleUpdate.Saved, store.Add(new string('a', LogRule.MaxLength), null));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.AddAsync(tooLong, null, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.AddAsync("ok", tooLong, Ct));
+        Assert.Equal(LogRuleUpdate.Saved, await store.AddAsync(new string('a', LogRule.MaxLength), null, Ct));
         Assert.Single(store.Load().Rules);
     }
 
     [Fact]
-    public void TheRules_RoundTripThroughTheirFile_AndEachChangeIsSaved()
+    public async Task TheRules_RoundTripThroughTheirFile_AndEachChangeIsSaved()
     {
         var store = new LogRuleStore(Directory());
 
         Assert.Empty(store.Load().Rules);
-        Assert.Equal(LogRuleUpdate.Saved, store.Add("first", null));
-        Assert.Equal(LogRuleUpdate.Saved, store.Add("second", "Cat"));
-        Assert.Equal(LogRuleUpdate.Saved, store.SetEnabled(1, enabled: false));
-        Assert.Equal(LogRuleUpdate.Saved, store.Delete(2));
-        Assert.Equal(LogRuleUpdate.Saved, store.Add("third", null));
-        Assert.Equal(LogRuleUpdate.NotFound, store.SetEnabled(42, enabled: true));
-        Assert.Equal(LogRuleUpdate.NotFound, store.Delete(42));
+        Assert.Equal(LogRuleUpdate.Saved, await store.AddAsync("first", null, Ct));
+        Assert.Equal(LogRuleUpdate.Saved, await store.AddAsync("second", "Cat", Ct));
+        Assert.Equal(LogRuleUpdate.Saved, await store.SetEnabledAsync(1, enabled: false, Ct));
+        Assert.Equal(LogRuleUpdate.Saved, await store.DeleteAsync(2, Ct));
+        Assert.Equal(LogRuleUpdate.Saved, await store.AddAsync("third", null, Ct));
+        Assert.Equal(LogRuleUpdate.NotFound, await store.SetEnabledAsync(42, enabled: true, Ct));
+        Assert.Equal(LogRuleUpdate.NotFound, await store.DeleteAsync(42, Ct));
 
         var reread = new LogRuleStore(Directory()).Load();
         Assert.Null(reread.Error);
@@ -152,13 +156,25 @@ public sealed class LogRulesAndFiltersTests : IDisposable
     }
 
     [Fact]
-    public void ARulesFileThatCannotBeWritten_IsReported_AndLeavesNoTemporaryFile()
+    public async Task ARulesFileThatCannotBeWritten_IsReported_LoggedWithItsCause_AndLeavesNoTemporaryFile()
     {
         System.IO.Directory.CreateDirectory(Path.Combine(_folder.Path, "lyra-log-rules.json")); // a folder in its place: the move fails on every OS
-        var store = new LogRuleStore(Directory());
+        using var capture = new WarningCapture();
+        await using var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddLogging(logging => logging.AddProvider(capture))
+            .AddLyraLogJournal(options => options.Directory = _folder.Path)
+            .BuildServiceProvider();
+        var store = services.GetRequiredService<ILogRuleStore>();
 
-        Assert.Equal(LogRuleUpdate.WriteFailed, store.Add("x", null));
+        Assert.Equal(LogRuleUpdate.WriteFailed, await store.AddAsync("x", null, Ct));
         Assert.Empty(System.IO.Directory.GetFiles(_folder.Path));
+        var logged = Assert.Single(capture.Events);
+        Assert.StartsWith("Warning LyraEuropa.Diagnostics.Logs.LogRuleStore[2] ", logged, StringComparison.Ordinal);
+        Assert.Contains("lyra-log-rules.json", logged, StringComparison.Ordinal);
+        Assert.DoesNotContain(_folder.Path, logged, StringComparison.OrdinalIgnoreCase);
+        var cause = Assert.Single(capture.Causes);
+        Assert.True(cause is IOException or UnauthorizedAccessException, cause.GetType().FullName);
     }
 
     [Fact]
@@ -166,7 +182,7 @@ public sealed class LogRulesAndFiltersTests : IDisposable
     {
         var store = new LogRuleStore(Directory());
 
-        await Task.WhenAll(Enumerable.Range(0, 24).Select(i => Task.Run(() => store.Add("rule " + i, null), TestContext.Current.CancellationToken)));
+        await Task.WhenAll(Enumerable.Range(0, 24).Select(i => Task.Run(() => store.AddAsync("rule " + i, null, Ct), Ct)));
 
         var rules = store.Load().Rules;
         Assert.Equal(24, rules.Count);
@@ -174,13 +190,13 @@ public sealed class LogRulesAndFiltersTests : IDisposable
     }
 
     [Fact]
-    public void AnUnreadableRulesFile_IsReported_AndNeverOverwritten()
+    public async Task AnUnreadableRulesFile_IsReported_AndNeverOverwritten()
     {
         var path = _folder.Write("lyra-log-rules.json", ["{ not json"]);
         var store = new LogRuleStore(Directory());
 
         Assert.NotNull(store.Load().Error);
-        Assert.Equal(LogRuleUpdate.Unreadable, store.Add("x", null));
+        Assert.Equal(LogRuleUpdate.Unreadable, await store.AddAsync("x", null, Ct));
         Assert.Equal("{ not json\n", File.ReadAllText(path));
         using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             Assert.NotNull(store.Load().Error);

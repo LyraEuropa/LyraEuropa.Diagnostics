@@ -105,7 +105,17 @@
                     {
                         <tr>
                             <td><code>@rule.Pattern</code></td>
-                            <td>@if (rule.Category is not null) { <code>@rule.Category</code> } else { @L["AllCategories"] }</td>
+                            <td>
+                                @if (rule.Category is null)
+                                {
+                                    @L["AllCategories"]
+                                }
+                                else
+                                {
+                                    <code>@rule.Category</code>
+                                    @(rule.CategoryMatch == LogCategoryMatch.Contains ? " " + L["CategoryContains"].Value : "")
+                                }
+                            </td>
                             <td>@(rule.Enabled ? L["Active"] : L["Inactive"])</td>
                             <td>
                                 <button type="button" @onclick="() => ToggleRuleAsync(rule)">@(rule.Enabled ? L["Disable"] : L["Enable"])</button>

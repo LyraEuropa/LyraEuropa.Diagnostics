@@ -51,6 +51,16 @@ internal sealed class LogDirectory
     /// <summary>The folder and pattern as configured, for the page's header.</summary>
     public string Source => Label(_options.FilePattern);
 
+    /// <summary>The folder's own name and the pattern, never the path to it: what the JSON API tells a browser.</summary>
+    public string PublicSource => FolderName.Length == 0 ? _options.FilePattern : $"{FolderName}/{_options.FilePattern}";
+
+    /// <summary><paramref name="message"/> (the error of an operation on a file of the folder, say) with the folder's
+    /// path reduced to its name.</summary>
+    public string? WithoutFolderPath(string? message) =>
+        message?.Replace(Path.TrimEndingDirectorySeparator(FullPath), FolderName, StringComparison.OrdinalIgnoreCase);
+
+    private string FolderName => Path.GetFileName(Path.TrimEndingDirectorySeparator(FullPath));
+
     /// <summary>The rules file as configured, for the rules page.</summary>
     public string RulesLabel => Label(_options.RulesFile);
 
@@ -67,12 +77,26 @@ internal sealed class LogDirectory
     /// The log files: directly in the folder, matching the pattern, never the rules file nor its temporary copies;
     /// the most recently written first. An absent folder has none.
     /// </summary>
-    public IReadOnlyList<FileInfo> List()
+    public IReadOnlyList<FileInfo> List() => List(new DirectoryInfo(FullPath));
+
+    /// <summary>The log files of <paramref name="folder"/>, whose existence may have been looked up before.</summary>
+    internal IReadOnlyList<FileInfo> List(DirectoryInfo folder)
     {
-        var folder = new DirectoryInfo(FullPath);
         if (!folder.Exists)
             return [];
-        return Patterns(_options.FilePattern)
+        try
+        {
+            return ListExisting(folder);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Deleted since its existence was looked up: as if it had been absent.
+            return [];
+        }
+    }
+
+    private List<FileInfo> ListExisting(DirectoryInfo folder) =>
+        Patterns(_options.FilePattern)
             .SelectMany(pattern => folder.EnumerateFiles(pattern, SearchOption.TopDirectoryOnly))
             .DistinctBy(file => file.Name, StringComparer.Ordinal)
             .Where(file => !file.Name.StartsWith(_options.RulesFile, StringComparison.OrdinalIgnoreCase))
@@ -81,7 +105,6 @@ internal sealed class LogDirectory
             .OrderByDescending(file => file.LastWriteTimeUtc)
             .ThenByDescending(file => file.Name, StringComparer.Ordinal)
             .ToList();
-    }
 
     /// <summary>The patterns of a <see cref="LogsOptions.FilePattern"/>: separated by <c>;</c>, blanks dropped.</summary>
     public static IReadOnlyList<string> Patterns(string? filePattern) =>

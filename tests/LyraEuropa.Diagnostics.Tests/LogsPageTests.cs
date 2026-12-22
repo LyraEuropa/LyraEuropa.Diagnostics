@@ -168,6 +168,25 @@ public sealed class LogsPageTests : IDisposable
         Assert.Matches(@"value=""disable:1"">[^<]*</button>\s+<button", rules);
     }
 
+    [Theory]
+    [InlineData("fr-FR", "(contient)", "(ou, pour une règle marquée « contient »,")]
+    [InlineData("en-US", "(contains)", "(or, for a rule marked \"contains\",")]
+    public void ARuleThatMatchesAPartOfTheCategory_SaysSoOnTheRulesPage(string culture, string mark, string scope)
+    {
+        CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+        _state.Rules = Rules(
+        [
+            new LogRuleCount(new LogRule(1, "noise", "Shop", Enabled: true) { CategoryMatch = LogCategoryMatch.Contains }, 2),
+            new LogRuleCount(new LogRule(2, "noise", "Orders", Enabled: true), 1),
+        ]);
+
+        var page = _context.Render<LogRulesPage>();
+
+        Assert.Equal([$"Shop {mark}", "Orders"],
+            page.FindAll("table tbody tr").Select(row => row.QuerySelectorAll("td")[1].TextContent.Trim()));
+        Assert.Contains(scope, page.Find("main > p:has(code)").TextContent, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheSizes_AreInKilobytesUnderAMegabyte()
     {

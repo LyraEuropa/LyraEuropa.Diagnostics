@@ -66,7 +66,7 @@ internal sealed record HostInstrumentBinding(string NameTag, double Milliseconds
                 failed |= tag.Value is string outcome && IsFailure(outcome);
         }
 
-        if (string.IsNullOrWhiteSpace(name) || !double.IsFinite(value) || value < 0) return null;
+        if (string.IsNullOrWhiteSpace(name) || !double.IsFinite(value * MillisecondsPerUnit) || value < 0) return null;
         return (name, value * MillisecondsPerUnit, !failed);
     }
 

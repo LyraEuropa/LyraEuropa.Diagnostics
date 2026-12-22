@@ -176,21 +176,22 @@ jobs:
           $counters = ([xml](Get-Content $trx.FullName -Raw)).TestRun.ResultSummary.Counters
           if ([int]$counters.total -eq 0) { throw 'The TRX holds no test.' }
           "Tests: $($counters.passed) passed of $($counters.total)."
-      - name: Symbolic link filtering on Windows
-        # The logs pages must neither list nor serve a symbolic link. The ubuntu job proves it on Linux; this step
-        # proves it on Windows, where the runner account may create links, and fails if the test was skipped.
+      - name: File behaviour on Windows
+        # Two tests of the library whose result depends on Windows; the step fails if either was skipped. The logs pages
+        # must neither list nor serve a symbolic link: the ubuntu job proves it on Linux, this step on Windows, where the
+        # runner account may create links. A temporary rules file that cannot be deleted exists on Windows only.
         timeout-minutes: 8
         shell: pwsh
         run: |
           dotnet build tests/LyraEuropa.Diagnostics.Tests/LyraEuropa.Diagnostics.Tests.csproj --configuration Release --framework net11.0
           if ($LASTEXITCODE -ne 0) { throw 'Building the library tests failed.' }
-          dotnet test --project tests/LyraEuropa.Diagnostics.Tests/LyraEuropa.Diagnostics.Tests.csproj --configuration Release --no-build --no-progress --framework net11.0 --filter-method '*.ASymbolicLink_IsNeitherListedNorDownloaded' --report-trx --report-trx-filename symlink.trx --results-directory artifacts/tests-symlink
-          if ($LASTEXITCODE -ne 0) { throw 'The symbolic link test failed.' }
-          $trx = Get-ChildItem artifacts/tests-symlink -Filter symlink.trx -Recurse -File | Select-Object -First 1
-          if (-not $trx) { throw 'The symbolic link test produced no TRX.' }
+          dotnet test --project tests/LyraEuropa.Diagnostics.Tests/LyraEuropa.Diagnostics.Tests.csproj --configuration Release --no-build --no-progress --framework net11.0 --filter-method '*.ASymbolicLink_IsNeitherListedNorDownloaded' '*.ATemporaryFileThatCannotBeDeleted_DoesNotHideTheResult_AndIsLogged' --report-trx --report-trx-filename windows-files.trx --results-directory artifacts/tests-windows-files
+          if ($LASTEXITCODE -ne 0) { throw 'A Windows file test failed.' }
+          $trx = Get-ChildItem artifacts/tests-windows-files -Filter windows-files.trx -Recurse -File | Select-Object -First 1
+          if (-not $trx) { throw 'The Windows file tests produced no TRX.' }
           $counters = ([xml](Get-Content $trx.FullName -Raw)).TestRun.ResultSummary.Counters
-          if ([int]$counters.total -ne 1 -or [int]$counters.passed -ne 1) { throw "The symbolic link test did not pass on Windows ($($counters.passed) passed of $($counters.total), skipped counts as not passed)." }
-          'Symbolic link test: passed on Windows.'
+          if ([int]$counters.total -ne 2 -or [int]$counters.passed -ne 2) { throw "The two Windows file tests did not both pass on Windows ($($counters.passed) passed of $($counters.total), skipped counts as not passed)." }
+          'Windows file tests: 2 passed.'
       - name: Pack
         run: dotnet pack src/LyraEuropa.Diagnostics.Maui/LyraEuropa.Diagnostics.Maui.csproj --configuration Release --no-build --output artifacts/packages
       - name: Package content

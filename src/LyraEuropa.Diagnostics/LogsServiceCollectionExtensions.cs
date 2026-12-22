@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using LyraEuropa.Diagnostics;
+using LyraEuropa.Diagnostics.Api;
 using LyraEuropa.Diagnostics.Logs;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -36,6 +37,7 @@ public static class LogsServiceCollectionExtensions
         services.AddAntiforgery();
         services.AddSingleton<LogsPageServices>();
         services.AddScoped<LogsPageState>();
+        services.AddSingleton<LogsApiVersion>();
         return services;
     }
 }

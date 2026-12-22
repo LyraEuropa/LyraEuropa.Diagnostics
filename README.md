@@ -19,7 +19,7 @@ Licensed under EUPL-1.2, in three NuGet packages:
 
 | Package | For | Holds |
 |---|---|---|
-| `LyraEuropa.Diagnostics` | an ASP.NET Core host | the pages and their endpoints (`MapLyraPerformance`, `MapLyraLogs`, `MapLyraBugReports`, `MapLyraRemoteAssistance`), antiforgery, `AddLyraPerformance`, `AddLyraLogs`, `AddLyraBugReports`, `AddLyraRemoteAssistance`; depends on Core |
+| `LyraEuropa.Diagnostics` | an ASP.NET Core host | the pages and their endpoints (`MapLyraPerformance`, `MapLyraLogs`, `MapLyraBugReports`, `MapLyraRemoteAssistance`), the JSON APIs of performance and logs, antiforgery, `AddLyraPerformance`, `AddLyraLogs`, `AddLyraBugReports`, `AddLyraRemoteAssistance`; depends on Core |
 | `LyraEuropa.Diagnostics.Core` | any host, a Blazor Hybrid application included | the recorder, the operations API, the `LyraPerformanceView` component, the file logger, the log reading services, the bug report dialog and menu item, store and outbox; no ASP.NET Core shared framework |
 | `LyraEuropa.Diagnostics.Maui` | a .NET MAUI Blazor Hybrid application on Windows | one registration call (`UseLyraDiagnostics`): file logs in the application data folder, the log reading services, the recorder started at application start, the save dialog export; depends on Core |
 
@@ -263,8 +263,11 @@ group: one `.RequireAuthorization(...)` covers the journal, the download, the ru
   per entry (message, exception, properties, a link to every entry of the same request), follow mode (`?follow=1`,
   the page reloads itself), the download of the selected file and the CSV export of the whole selection.
 - **Exclusion rules** (`/logs/rules`): a rule moves to the "excluded lines" tab the entries whose rendered message
-  contains a text (ignoring case) and, optionally, whose category is exactly a given one. A rule only filters the
-  view, nothing is deleted. The rules are saved as JSON in the rules file of the folder, written atomically.
+  contains a text (ignoring case) and, optionally, whose category is exactly a given one (a rule added through the
+  JSON API or the store may ask for "contains" instead). A rule only filters the
+  view, nothing is deleted. The rules are saved as JSON in the rules file of the folder, replaced whole at each change;
+  [docs/json-api.md](docs/json-api.md#rules) says what is guaranteed when several processes share it, and what 1.0.x
+  does with a "contains" rule.
 - **Purge** (`POST /logs/purge`): deletes the log files older than a number of days, after a confirmation box; it
   only touches the files of the folder matching the pattern, never the rules file.
 - **Formats**: Serilog's compact JSON (CLEF: `@t`, `@l`, `@mt`, `@m`, `@x`, `@tr` and the properties), the plain
@@ -344,10 +347,27 @@ entries it refuses before they are formatted, without counting them as lost; a f
   and deleting files only touch metadata and run within the call.
 - **`ILogRuleStore`**: the exclusion rules (load, add, enable or disable, delete). The default keeps them in the
   rules file; a host that registers its own (a database, say), before or after `AddLyraLogs()`, gets it used by the
-  pages and by the journal alike.
+  pages and by the journal alike. **`ILogRuleEditor`** extends it: create a rule disabled or matching its category as
+  "contains" and get it back with its id, and edit a rule in place. The default store implements it.
 - **`ILogChanges`**: a `Changed` event raised, at most every two seconds and once more at the end of a busy period,
   when a log file of the folder is created, written, renamed or deleted. The folder is watched only while someone
   listens; a missing folder is looked for again every ten seconds. An exception thrown by a handler does not stop the other handlers; its first failure is logged once as a warning through `ILogger<LogChangeWatcher>`.
+
+## JSON API
+
+For screens of your own, in this application or in another front end, the same data as the two pages is served as
+JSON by two more calls. Each takes the authorization policy that protects it: there is no anonymous way to map it.
+
+```csharp
+app.MapLyraPerformanceApi("Admin");      // under /api/performance, needs AddLyraPerformance()
+app.MapLyraLogsApi("Admin");             // under /api/logs, needs AddLyraLogs()
+```
+
+The logs API lists files and entries (filters, sorting, paging, the excluded lines), manages the exclusion rules,
+previews then runs a purge, downloads a file, says what it offers and gives a value to poll to see changes. Writes
+carry an antiforgery token; every answer to an accepted caller is sent with `Cache-Control: no-store`, and what a
+route does not understand is refused. Every route, parameter and shape,
+with examples: [docs/json-api.md](docs/json-api.md).
 
 ## Bug reports
 
@@ -510,7 +530,7 @@ The repository opens no automatic update request.
 
 Git flow: `main` for released versions, `develop` for integration. Contributors branch `feature/*` from `develop` and
 open a pull request to `develop`; the maintainer commits to `develop` directly. A published GitHub release
-(tag `1.0.0` or `v1.0.0`, equal to the version of the three packages, on a commit of `main`) triggers the NuGet
+(tag `1.1.0` or `v1.1.0`, equal to the version of the three packages, on a commit of `main`) triggers the NuGet
 publication of the packages validated by continuous integration. Create it on `main`
 (`gh release create <version> --target main`): the publication refuses a release whose tag is not on `main` and
 publishes nothing, the release and its tag then have to be deleted and created again on `main`.

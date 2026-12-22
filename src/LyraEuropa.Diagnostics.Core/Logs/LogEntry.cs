@@ -52,6 +52,11 @@ public sealed record LogEntry(
 
     /// <summary>The order the event was read in, used to keep events of the same instant in file order.</summary>
     public long Sequence { get; init; }
+
+    /// <summary>The byte of <see cref="File"/> at which the line that opens the event starts. With the file's name it
+    /// identifies the event across reads: appending to the file, reading it from its end or adding other files leaves
+    /// it unchanged.</summary>
+    public long Offset { get; init; }
 }
 
 /// <summary>An entry as a tab lists it: the rule that excludes it on the excluded tab, none on the journal.</summary>

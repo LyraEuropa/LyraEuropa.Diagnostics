@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using LyraEuropa.Diagnostics.Logs;
 
 namespace LyraEuropa.Diagnostics.Tests;
@@ -32,6 +33,8 @@ public abstract class LogJournalTestBase : IDisposable
     protected ILogJournal Journal(Action<LogsOptions>? configure = null, Action<IServiceCollection>? services = null, TimeProvider? time = null)
     {
         var builder = WebApplication.CreateBuilder();
+        // A failure a test provokes is logged on purpose: the console of the test run stays clean.
+        builder.Logging.ClearProviders();
         builder.Services.AddLyraLogs(options =>
         {
             options.Directory = Folder.Path;

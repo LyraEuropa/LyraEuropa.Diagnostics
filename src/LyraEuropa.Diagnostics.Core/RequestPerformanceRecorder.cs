@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -52,6 +53,8 @@ public sealed class RequestPerformanceRecorder : IHostedService, IDisposable
     private readonly SemaphoreSlim _changed = new(0, 1);
     private readonly Lock _signalGate = new();
     private readonly Lock _gate = new();
+    private readonly string _instance = Guid.NewGuid().ToString("N")[..8];
+    private long _recorded;
     private MeterListener? _listener;
     private bool _disposed;
 
@@ -142,6 +145,10 @@ public sealed class RequestPerformanceRecorder : IHostedService, IDisposable
         var (samples, truncated) = _samples.Since(cutoff);
         return RequestPerformanceReport.Build(samples, truncated, _slowest.Since(cutoff), cutoff > _startedAt ? cutoff : _startedAt);
     }
+
+    /// <summary>A value that changes with every sample recorded, and with the process: what a screen polls to know
+    /// when to read the figures again, without taking the signal of <see cref="WaitForChangeAsync"/>.</summary>
+    internal string Revision => string.Create(CultureInfo.InvariantCulture, $"{_instance}.{Interlocked.Read(ref _recorded)}");
 
     /// <summary>
     /// Completes once a request or an operation has been recorded since the previous wait returned: any number of
@@ -293,6 +300,7 @@ public sealed class RequestPerformanceRecorder : IHostedService, IDisposable
     {
         _slowest.Add(sample);
         _samples.Add(sample);
+        Interlocked.Increment(ref _recorded);
         SignalChange();
     }
 

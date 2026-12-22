@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -15,9 +14,9 @@ namespace LyraEuropa.Diagnostics.Tests;
 /// <summary>A real log folder under the temporary directory, deleted with the test.</summary>
 public sealed class TempLogFolder : IDisposable
 {
-    public TempLogFolder()
+    public TempLogFolder(string prefix = "")
     {
-        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lyra-logs-tests", Guid.NewGuid().ToString("N"));
+        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lyra-logs-tests", prefix + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);
     }
 
@@ -91,6 +90,7 @@ internal sealed class LogsHost : IAsyncDisposable
         // The failures these tests provoke (a broken provider, a missing antiforgery token, an invalid option) are logged
         // on purpose; the tests read them through their own capture, the console of the test run stays clean.
         builder.Logging.ClearProviders();
+        builder.Services.AddTestKeyRing();
         before?.Invoke(builder.Services);
         builder.Services.AddLyraLogs(options =>
         {
@@ -161,16 +161,25 @@ internal sealed class FixedTime(DateTimeOffset now) : TimeProvider
 internal sealed class WarningCapture : ILoggerProvider
 {
     private readonly ConcurrentQueue<string> _events = new();
+    private readonly ConcurrentQueue<Exception> _causes = new();
 
     public IReadOnlyCollection<string> Events => _events;
 
-    public ILogger CreateLogger(string categoryName) => new Logger(categoryName, _events);
+    /// <summary>The exceptions carried by those events.</summary>
+    public IReadOnlyCollection<Exception> Causes => _causes;
+
+    /// <summary>The events, then the exceptions they carried with their stack traces; empty when there is none.</summary>
+    public string Describe() => _events.IsEmpty
+        ? ""
+        : string.Join(Environment.NewLine, _events.Prepend("\nThe host logged:").Concat(_causes.Select(cause => cause.ToString())));
+
+    public ILogger CreateLogger(string categoryName) => new Logger(categoryName, _events, _causes);
 
     public void Dispose()
     {
     }
 
-    private sealed class Logger(string category, ConcurrentQueue<string> events) : ILogger
+    private sealed class Logger(string category, ConcurrentQueue<string> events, ConcurrentQueue<Exception> causes) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -179,8 +188,11 @@ internal sealed class WarningCapture : ILoggerProvider
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
             Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (IsEnabled(logLevel))
-                events.Enqueue($"{logLevel} {category}[{eventId.Id}] {formatter(state, exception)}");
+            if (!IsEnabled(logLevel))
+                return;
+            events.Enqueue($"{logLevel} {category}[{eventId.Id}] {formatter(state, exception)}");
+            if (exception is not null)
+                causes.Enqueue(exception);
         }
     }
 }

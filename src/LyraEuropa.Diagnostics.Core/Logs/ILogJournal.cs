@@ -147,6 +147,9 @@ public sealed record LogSearchResult
 
     /// <summary>The files that had unreadable lines or could not be read.</summary>
     public required IReadOnlyList<LogFileIssue> Issues { get; init; }
+
+    /// <summary>How many of <see cref="Entries"/> <paramref name="rule"/> matches, enabled or not.</summary>
+    internal int CountOf(LogRule rule) => Entries.Count(row => rule.Matches(row.Entry));
 }
 
 /// <summary>

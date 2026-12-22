@@ -74,8 +74,18 @@ internal sealed class LogsEndpointHandlers(string pattern)
             return TypedResults.BadRequest();
         if (Refusal(lookup) is { } refusal)
             return refusal;
+        Stream? source;
+        try
+        {
+            source = await services.Journal.OpenFileAsync(file!.Name, context.RequestAborted);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // There, but held or not readable at this moment: neither missing nor a failure of the application.
+            return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
         // Null when deleted by the sink's retention between the listing and the opening.
-        if (await services.Journal.OpenFileAsync(file!.Name, context.RequestAborted) is not { } source)
+        if (source is null)
             return TypedResults.NotFound();
         // Sent as it was when opened, without a length announced up front: the sink may append to it meanwhile.
         return TypedResults.Stream(async body =>
@@ -95,8 +105,7 @@ internal sealed class LogsEndpointHandlers(string pattern)
         var read = await services.Journal.SearchAsync(new LogSearch { AllTabs = true }, cancellationToken);
         var pattern = Text(request["pattern"]);
         var days = ParseDays(request["days"]) ?? LogPurge.DefaultDays;
-        var now = services.Time.GetUtcNow();
-        var old = files.Where(file => LogDirectory.IsOlderThan(file.LastWriteUtc.UtcDateTime, days, now)).ToList();
+        var (oldCount, oldBytes) = LogPurge.Preview(files, days, services.Time.GetUtcNow());
         var tokens = services.Antiforgery.GetAndStoreTokens(context);
         services.State.Rules = new LogRulesModel
         {
@@ -106,12 +115,12 @@ internal sealed class LogsEndpointHandlers(string pattern)
             Token = tokens.RequestToken,
             Pattern = pattern,
             Category = Text(request["category"]),
-            PrefillCount = pattern is null ? null : Count(read, new LogRule(0, pattern, Text(request["category"]), Enabled: true)),
-            Rules = read.Rules.Select(rule => new LogRuleCount(rule, rule.Enabled ? Count(read, rule) : 0)).ToList(),
+            PrefillCount = pattern is null ? null : read.CountOf(new LogRule(0, pattern, Text(request["category"]), Enabled: true)),
+            Rules = read.Rules.Select(rule => new LogRuleCount(rule, rule.Enabled ? read.CountOf(rule) : 0)).ToList(),
             RulesError = read.RulesError,
             PurgeDays = days,
-            PurgeCount = old.Count,
-            PurgeBytes = old.Sum(file => file.Length),
+            PurgeCount = oldCount,
+            PurgeBytes = oldBytes,
             Done = Text(request["done"]),
             Purged = ParsePurge(request),
             Truncated = read.Truncated,
@@ -200,8 +209,6 @@ internal sealed class LogsEndpointHandlers(string pattern)
 
     private LogsLinks Links(HttpContext context) =>
         new(context.Request.PathBase.Value + (_pattern.Length == 0 ? "" : "/" + _pattern));
-
-    private static int Count(LogSearchResult read, LogRule rule) => read.Entries.Count(row => rule.Matches(row.Entry));
 
     private static string? Text(Microsoft.Extensions.Primitives.StringValues value)
     {
