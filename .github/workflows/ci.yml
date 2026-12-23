@@ -42,14 +42,12 @@ jobs:
         run: dotnet restore LyraEuropa.Diagnostics.slnx
       - name: Build
         run: dotnet build LyraEuropa.Diagnostics.slnx --configuration Release --no-restore
-      - name: Browser redaction (Node.js)
-        # The shared redaction cases and timed large texts through the browser script as it ships (Node.js of the
-        # runner image, no dependency).
-        run: node tests/redaction-cases.mjs
-      - name: Browser client (Node.js)
-        # The browser module as it ships against a local HTTP server: a sign-in redirect, a 401, a 413 resend
-        # without the screenshot, redacted state keys.
-        run: node tests/bug-report-client.mjs
+      - name: Browser scripts (Node.js)
+        # The browser scripts as they ship (Node.js of the runner image, no dependency): what the remote assistance
+        # page serializer masks, the shared redaction cases and timed large texts, and the bug report client against a
+        # local HTTP server. The same script ylaunch.ps1 runs.
+        shell: pwsh
+        run: ./scripts/browser-tests.ps1
       - name: Tests and coverage (net10.0)
         # global.json runs dotnet test on Microsoft.Testing.Platform: xunit.v3 runs the suite, TrxReport
         # writes the TRX and coverlet.MTP one Cobertura report, restricted to the two libraries of this job (the MAUI package is built and tested in the windows job, outside the coverage and CRAP gates).
@@ -90,14 +88,14 @@ jobs:
       - name: Package content
         # What a consumer receives: each library, its documentation, the README, the symbols; no stylesheet, and no
         # script except the exact static web assets listed per package (Core ships the bug report dialog's module, the
-        # DOM rasterizer it loads and that rasterizer's MIT licence; a new script or a renamed one fails here until it
-        # is listed). Core carries the English texts, references packages only and never the ASP.NET Core shared
+        # module that masks its screenshot, the DOM rasterizer it loads and that rasterizer's MIT licence; a new script
+        # or a renamed one fails here, and in the tests before that, until it is listed). Core carries the English texts, references packages only and never the ASP.NET Core shared
         # framework; the ASP.NET Core package references that framework and Core alone.
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $expectations = @(
-            @{ Id = 'LyraEuropa.Diagnostics.Core'; Satellite = $true; Frameworks = @(); Scripts = @('staticwebassets/lyra-bug-report.js', 'staticwebassets/lib/modern-screenshot/modern-screenshot.mjs'); Notices = @('staticwebassets/lib/modern-screenshot/LICENSE'); Dependencies = '^Microsoft\.(AspNetCore\.Components\.Web|Extensions\.[A-Za-z.]+)$' },
+            @{ Id = 'LyraEuropa.Diagnostics.Core'; Satellite = $true; Frameworks = @(); Scripts = @('staticwebassets/lyra-bug-report.js', 'staticwebassets/lyra-bug-report-mask.js', 'staticwebassets/lib/modern-screenshot/modern-screenshot.mjs'); Notices = @('staticwebassets/lib/modern-screenshot/LICENSE'); Dependencies = '^Microsoft\.(AspNetCore\.Components\.Web|Extensions\.[A-Za-z.]+)$' },
             @{ Id = 'LyraEuropa.Diagnostics'; Satellite = $false; Frameworks = @('Microsoft.AspNetCore.App'); Scripts = @(); Notices = @(); Dependencies = '^LyraEuropa\.Diagnostics\.Core$' }
           )
           foreach ($expected in $expectations) {

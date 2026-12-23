@@ -82,11 +82,11 @@ public sealed class BugReportEndpointTests : IAsyncDisposable
         return _client;
     }
 
-    private static HttpRequestMessage Submit(string? user, Guid id, string description = "It broke", byte[]? png = null, bool marker = true, string? jsState = null)
+    private static HttpRequestMessage Submit(string? user, Guid id, string description = "It broke", byte[]? png = null, bool marker = true, string? jsState = null, string? transcript = null)
     {
         var content = new MultipartFormDataContent();
         var json = $$"""
-            {"reportId":"{{id}}","description":"{{description}}","voiceTranscript":null,
+            {"reportId":"{{id}}","description":"{{description}}","voiceTranscript":{{(transcript is null ? "null" : $"\"{transcript}\"")}},
              "page":{"url":"https://app/page?token=secret1","title":"Page"},
              "jsState":{{jsState ?? """{"console":[{"message":"Bearer abcdefghijkl"}],"failedCalls":[{"traceparent":"00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"}]}"""}}}
             """;
@@ -169,6 +169,19 @@ public sealed class BugReportEndpointTests : IAsyncDisposable
 
         var stored = await _app!.Services.GetRequiredService<IBugReportStore>().GetAsync(id, TestContext.Current.CancellationToken);
         Assert.Equal("It broke", stored!.Report.Description);
+    }
+
+    [Fact]
+    public async Task AReportOnlyDictated_IsDescribedByItsTranscript()
+    {
+        await StartAsync();
+        var id = Guid.NewGuid();
+
+        Assert.Equal(HttpStatusCode.Created, (await SendAsync(Submit("User", id, description: " ", transcript: " the grid is empty "))).StatusCode);
+
+        var stored = await _app!.Services.GetRequiredService<IBugReportStore>().GetAsync(id, TestContext.Current.CancellationToken);
+        Assert.Equal("the grid is empty", stored!.Report.Description);
+        Assert.Equal("the grid is empty", stored.Report.VoiceTranscript);
     }
 
     [Fact]

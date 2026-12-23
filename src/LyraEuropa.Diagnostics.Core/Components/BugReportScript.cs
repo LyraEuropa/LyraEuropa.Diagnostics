@@ -5,7 +5,8 @@ namespace LyraEuropa.Diagnostics.Components;
 
 /// <summary>
 /// The dialog's calls into <c>lyra-bug-report.js</c>. Every call is guarded: a script failure
-/// (<see cref="JSException"/>) comes back as <see cref="Failure"/> for the dialog to show, and a circuit that is gone
+/// (<see cref="JSException"/>) or a call the browser did not answer in time (<see cref="OperationCanceledException"/>,
+/// the interop timeout) comes back as <see cref="Failure"/> for the dialog to show, and a circuit that is gone
 /// (<see cref="JSDisconnectedException"/>) as the fallback value, since there is no browser left to show anything in.
 /// </summary>
 internal sealed class BugReportScript(IJSRuntime js)
@@ -31,6 +32,11 @@ internal sealed class BugReportScript(IJSRuntime js)
             Failure = exception.Message;
             return false;
         }
+        catch (OperationCanceledException exception)
+        {
+            Failure = exception.Message;
+            return false;
+        }
         catch (JSDisconnectedException)
         {
             return false;
@@ -48,6 +54,11 @@ internal sealed class BugReportScript(IJSRuntime js)
             return await _module.InvokeAsync<T>(name, args);
         }
         catch (JSException exception)
+        {
+            Failure = exception.Message;
+            return fallback;
+        }
+        catch (OperationCanceledException exception)
         {
             Failure = exception.Message;
             return fallback;
@@ -74,6 +85,11 @@ internal sealed class BugReportScript(IJSRuntime js)
             Failure = exception.Message;
             return false;
         }
+        catch (OperationCanceledException exception)
+        {
+            Failure = exception.Message;
+            return false;
+        }
         catch (JSDisconnectedException)
         {
             return false;
@@ -94,6 +110,11 @@ internal sealed class BugReportScript(IJSRuntime js)
         catch (JSDisconnectedException exception)
         {
             // The circuit is gone with the browser's module: there is nothing left to release, only the reason to keep.
+            Failure = exception.Message;
+        }
+        catch (OperationCanceledException exception)
+        {
+            // The browser did not answer: the module goes with its page, only the reason is left to keep.
             Failure = exception.Message;
         }
     }

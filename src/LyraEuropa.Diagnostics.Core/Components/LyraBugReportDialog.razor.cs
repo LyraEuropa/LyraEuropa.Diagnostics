@@ -11,8 +11,10 @@ namespace LyraEuropa.Diagnostics.Components;
 /// The bug report dialog. Place it once in the application's layout (an interactive render mode: Server, WebAssembly
 /// or Auto); open it with <see cref="BugReportLauncher.OpenAsync"/> or <see cref="LyraBugReportMenuItem"/>. On opening
 /// it captures the current page (before the dialog shows, so the dialog is not on it), then lets the user describe the
-/// bug in writing or, where the browser has speech recognition, by voice, preview and remove the screenshot, and send
-/// it to the application's server (<c>MapLyraBugReports</c>), which adds its own state and stores the report.
+/// bug in writing or, where the browser has speech recognition, by voice (the transcript can be edited or cleared, and
+/// a dictated sentence removed from the description leaves it, unless the user edited it), preview and remove the
+/// screenshot, and send it to the application's server (<c>MapLyraBugReports</c>), which adds its own state and stores
+/// the report.
 /// Where the browser has no speech recognition, no dictation button is shown and a sentence says so.
 /// </summary>
 public partial class LyraBugReportDialog
@@ -20,7 +22,7 @@ public partial class LyraBugReportDialog
     /// <summary>The script module's path, a static web asset of this package.</summary>
     internal const string ModulePath = "./_content/LyraEuropa.Diagnostics.Core/lyra-bug-report.js";
 
-    /// <summary>The longest description accepted.</summary>
+    /// <summary>The longest description, and the longest transcript, accepted.</summary>
     internal const int MaxDescription = 10_000;
 
     private ElementReference _dialog;
@@ -33,7 +35,10 @@ public partial class LyraBugReportDialog
     private CaptureResult? _shot;
     private bool _includeScreenshot;
     private string _description = "";
-    private string _transcript = "";
+    private string _editedTranscript = "";
+    private readonly List<string> _phrases = [];
+    private readonly List<Draft> _unanswered = [];
+    private bool _dictated;
     private string _interim = "";
     private bool _speechSupported;
     private bool _dictating;
@@ -55,6 +60,18 @@ public partial class LyraBugReportDialog
     [Parameter] public string? Class { get; set; }
 
     private bool IsBusy => _phase is Phase.Capturing or Phase.Sending;
+
+    // The transcript is its dictated phrases; once the user edits it, what it holds is their text, and only the phrases
+    // dictated after that follow it.
+    private string Transcript
+    {
+        get => _phrases.Aggregate(_editedTranscript, Join);
+        set
+        {
+            _editedTranscript = value;
+            _phrases.Clear();
+        }
+    }
 
     /// <inheritdoc />
     protected override void OnInitialized() => _registration = Launcher.Register(OpenAsync);
@@ -79,16 +96,38 @@ public partial class LyraBugReportDialog
             return;
         _reportId = Guid.NewGuid();
         _draftId = _reportId.ToString("N");
-        _description = _transcript = _interim = "";
+        _description = _interim = _editedTranscript = "";
+        _phrases.Clear();
+        _unanswered.Clear();
+        _dictated = false;
         _dictationError = _message = null;
         _phase = Phase.Capturing;
-        _shot = await _script.CallAsync("capture", new CaptureResult(false, null, 0, 0, 0, null), _draftId, ".lyra-bug-report");
-        if (!_shot.Ok && _shot.Error is null)
-            _shot = _shot with { Error = _script.Failure };
-        _includeScreenshot = _shot.Ok;
-        _phase = Phase.Editing;
+        var shown = false;
+        try
+        {
+            _shot = await _script.CallAsync("capture", new CaptureResult(false, null, 0, 0, 0, null), _draftId, ".lyra-bug-report");
+            if (!_shot.Ok && _shot.Error is null)
+                _shot = _shot with { Error = _script.Failure };
+            _includeScreenshot = _shot.Ok;
+            _phase = Phase.Editing;
+            StateHasChanged();
+            shown = await _script.RunAsync("showDialog", _dialog, _self, _draftId);
+        }
+        finally
+        {
+            // A dialog that is not on screen cannot be closed by the user: it must be openable again.
+            if (!shown)
+                await AbandonAsync();
+        }
+    }
+
+    private async Task AbandonAsync()
+    {
+        _phase = Phase.Closed;
+        // A browser that answers late may still show it: close it behind the failed call.
+        await _script!.RunAsync("closeDialog", _dialog);
+        await _script.RunAsync("discardScreenshot", _draftId);
         StateHasChanged();
-        await _script.RunAsync("showDialog", _dialog, _self);
     }
 
     private async Task RemoveScreenshot()
@@ -104,32 +143,70 @@ public partial class LyraBugReportDialog
             return;
         if (_dictating)
         {
-            await _script.RunAsync("stopDictation");
             _dictating = false;
+            await _script.RunAsync("stopDictation");
             return;
         }
+        var draftId = _draftId;
         _dictationError = null;
-        _dictating = await _script.CallAsync("startDictation", false, _self, CultureInfo.CurrentUICulture.Name);
-        _dictationError = _dictating ? null : _script.Failure;
+        var started = await _script.CallAsync("startDictation", false, _self, CultureInfo.CurrentUICulture.Name, draftId);
+        if (_draftId != draftId || _phase != Phase.Editing)
+        {
+            // Sent or closed while the microphone was starting: nobody is dictating any more.
+            await _script.RunAsync("stopDictation");
+            return;
+        }
+        _dictating = started;
+        _dictationError = started ? null : _script.Failure;
     }
 
-    /// <summary>Called by the speech recognition with the newly final text and the text still being heard.</summary>
+    /// <summary>Called by the speech recognition with the draft it was started for, the newly final text and the text
+    /// still being heard. Words of another draft (cancelled since), or of one already sent, are dropped.</summary>
     [JSInvokable]
-    public Task OnDictation(string final, string interim)
+    public async Task OnDictation(string draftId, string final, string interim)
     {
-        if (!string.IsNullOrWhiteSpace(final))
-        {
-            _transcript = Join(_transcript, final.Trim());
-            _description = Join(_description, final.Trim());
-        }
+        if (!IsDictated(draftId))
+            return;
         _interim = interim ?? "";
-        return InvokeAsync(StateHasChanged);
+        var full = !string.IsNullOrWhiteSpace(final) && !TryAddPhrase(final.Trim());
+        var stop = full && _dictating;
+        if (full)
+        {
+            _interim = "";
+            _dictationError = L["DictationFull", MaxDescription];
+            _dictating = false;
+        }
+        await InvokeAsync(StateHasChanged);
+        if (stop && _script is not null)
+            await _script.RunAsync("stopDictation");
     }
+
+    // The last words come while the report waits for them, in Sending.
+    private bool IsDictated(string draftId) => draftId == _draftId && _phase is Phase.Editing or Phase.Sending;
+
+    // Dictation is bounded as typing is: a sentence that does not fit is not added, and the dictation stops and says so.
+    private bool TryAddPhrase(string phrase)
+    {
+        var description = Join(_description, phrase);
+        if (description.Length > MaxDescription || Join(Transcript, phrase).Length > MaxDescription)
+            return false;
+        _description = description;
+        _phrases.Add(phrase);
+        _dictated = true;
+        return true;
+    }
+
+    // What the user takes out of the description is not sent behind their back: a dictated phrase that is no longer in
+    // it leaves the transcript. What the user wrote in the transcript is theirs, and stays.
+    private void PruneTranscript() =>
+        _phrases.RemoveAll(phrase => !_description.Contains(phrase, StringComparison.Ordinal));
 
     /// <summary>Called when the speech recognition fails (no microphone, permission refused, no network...).</summary>
     [JSInvokable]
-    public Task OnDictationError(string error)
+    public Task OnDictationError(string draftId, string error)
     {
+        if (!IsDictated(draftId))
+            return Task.CompletedTask;
         _dictationError = error;
         _dictating = false;
         return InvokeAsync(StateHasChanged);
@@ -137,53 +214,80 @@ public partial class LyraBugReportDialog
 
     /// <summary>Called when the speech recognition stops.</summary>
     [JSInvokable]
-    public Task OnDictationEnded()
+    public Task OnDictationEnded(string draftId)
     {
+        if (!IsDictated(draftId))
+            return Task.CompletedTask;
         _dictating = false;
         _interim = "";
         return InvokeAsync(StateHasChanged);
     }
 
-    /// <summary>Called when the native dialog closes (Escape, Cancel, Close).</summary>
+    /// <summary>Called when the native dialog closes (Escape, Cancel, Close). The script has already cancelled the send
+    /// on its side; it is asked again here for a send that was on its way to the browser at that moment.</summary>
     [JSInvokable]
     public async Task OnDialogClosed()
     {
+        // Closed first: a send still running reads it and leaves the dialog alone.
+        var draftId = _draftId;
+        _phase = Phase.Closed;
+        _dictating = false;
         if (_script is not null)
         {
+            await _script.RunAsync("cancelSubmit", draftId);
+            await _script.RunAsync("discardScreenshot", draftId);
             await _script.RunAsync("stopDictation");
-            await _script.RunAsync("discardScreenshot", _draftId);
         }
-        _dictating = false;
-        _phase = Phase.Closed;
         await InvokeAsync(StateHasChanged);
     }
 
     private async Task SendAsync()
     {
-        if (_script is null)
+        if (_script is null || _phase != Phase.Editing)
             return;
-        if (string.IsNullOrWhiteSpace(_description) && string.IsNullOrWhiteSpace(_transcript))
+        var reportId = _reportId;
+        _phase = Phase.Sending;
+        Say(L["Sending"], error: false);
+        // Even when it is no longer shown as running, the recognition may still owe its last words: the call returns once
+        // they are here, or after two seconds.
+        _dictating = false;
+        await _script.RunAsync("stopDictation");
+        if (!IsSending(reportId))
+            return;
+        var transcript = Transcript.Trim();
+        if (string.IsNullOrWhiteSpace(_description) && transcript.Length == 0)
         {
+            _phase = Phase.Editing;
             Say(L["DescriptionRequired"], error: true);
             return;
         }
-        if (_dictating)
-        {
-            await _script.RunAsync("stopDictation");
-            _dictating = false;
-        }
-        _phase = Phase.Sending;
-        Say(L["Sending"], error: false);
-        var draft = new Draft(_reportId, _description.Trim(), string.IsNullOrWhiteSpace(_transcript) ? null : _transcript.Trim(), _includeScreenshot);
+        var draft = new Draft(reportId, _description.Trim(), transcript.Length == 0 ? null : transcript, _includeScreenshot);
         var result = await _script.CallAsync("submit", new SubmitResult(0, null, null), Endpoint, _draftId, draft);
+        // The user closed the dialog meanwhile (and may have opened it again): this answer is about nothing on screen.
+        if (!IsSending(reportId))
+            return;
+        Show(result, isCorrection: _unanswered.Exists(earlier => earlier != draft));
+        // The server may have stored it all the same: it keeps the first version it receives.
+        if (result.Status is 0 or >= 500)
+            _unanswered.Add(draft);
+    }
+
+    private bool IsSending(Guid reportId) => _phase == Phase.Sending && _reportId == reportId;
+
+    private void Show(SubmitResult result, bool isCorrection)
+    {
         if (result.Status == 0 && result.Error is null)
-            result = result with { Error = _script.Failure };
+            result = result with { Error = _script!.Failure };
         // Only an answer carrying the report's id says it is stored: a 200 page without one (a sign-in page reached
         // through a redirect) is a failure, never "Sent".
         if (result.Status is 200 or 201 && !string.IsNullOrEmpty(result.Id))
         {
             _phase = Phase.Sent;
-            Say(result.ScreenshotDropped ? L["SentWithoutScreenshot"] : L["Sent"], error: false);
+            // 200: an earlier attempt, whose answer was lost, had stored the report.
+            if (result.Status == 200 && isCorrection)
+                Say(L["AlreadySaved"], error: true);
+            else
+                Say(result.ScreenshotDropped ? L["SentWithoutScreenshot"] : L["Sent"], error: false);
         }
         else if (result.Status == 401)
         {

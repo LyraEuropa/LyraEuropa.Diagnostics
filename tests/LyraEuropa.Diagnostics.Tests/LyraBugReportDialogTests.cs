@@ -2,6 +2,7 @@
 using System.Globalization;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using LyraEuropa.Diagnostics.BugReports;
 using LyraEuropa.Diagnostics.Components;
 
@@ -28,9 +29,13 @@ public sealed class LyraBugReportDialogTests : IDisposable
         _module.SetupVoid("closeDialog", _ => true).SetVoidResult();
         _module.SetupVoid("discardScreenshot", _ => true).SetVoidResult();
         _module.SetupVoid("stopDictation").SetVoidResult();
+        _module.SetupVoid("cancelSubmit", _ => true).SetVoidResult();
     }
 
     private BugReportLauncher Launcher => _context.Services.GetRequiredService<BugReportLauncher>();
+
+    /// <summary>The draft on screen, as the dialog named it to the script.</summary>
+    private string DraftId => (string)_module.Invocations["capture"].Last().Arguments[0]!;
 
     private IRenderedComponent<LyraBugReportDialog> Render(bool speech, bool captureOk = true)
     {
@@ -76,12 +81,12 @@ public sealed class LyraBugReportDialogTests : IDisposable
 
         await cut.Find(".lyra-bug-report__dictate").ClickAsync(new());
         Assert.Equal("true", cut.Find(".lyra-bug-report__dictate").GetAttribute("aria-pressed"));
-        await cut.InvokeAsync(() => cut.Instance.OnDictation("the grid is empty", "and"));
-        await cut.InvokeAsync(() => cut.Instance.OnDictationEnded());
+        await cut.InvokeAsync(() => cut.Instance.OnDictation(DraftId, "the grid is empty", "and"));
+        await cut.InvokeAsync(() => cut.Instance.OnDictationEnded(DraftId));
 
         Assert.Equal("the grid is empty", cut.Find("textarea").GetAttribute("value"));
-        Assert.Contains("the grid is empty", cut.Find(".lyra-bug-report__transcript").TextContent);
-        await cut.InvokeAsync(() => cut.Instance.OnDictationError("not-allowed"));
+        Assert.Equal("the grid is empty", cut.Find("#lyra-bug-report-transcript").GetAttribute("value"));
+        await cut.InvokeAsync(() => cut.Instance.OnDictationError(DraftId, "not-allowed"));
         Assert.Contains("Dictation stopped: not-allowed", cut.Markup);
     }
 
@@ -228,7 +233,7 @@ public sealed class LyraBugReportDialogTests : IDisposable
         await cut.Find(".lyra-bug-report__dictate").ClickAsync(new());
         Assert.Equal("false", cut.Find(".lyra-bug-report__dictate").GetAttribute("aria-pressed"));
         await cut.Find(".lyra-bug-report__dictate").ClickAsync(new());
-        await cut.InvokeAsync(() => cut.Instance.OnDictation("spoken", ""));
+        await cut.InvokeAsync(() => cut.Instance.OnDictation(DraftId, "spoken", ""));
         await cut.Find(".lyra-bug-report__send").ClickAsync(new());
         var draft = Assert.IsType<LyraBugReportDialog.Draft>(_module.Invocations["submit"].Single().Arguments[2]);
         Assert.Equal("spoken", draft.VoiceTranscript);
@@ -253,6 +258,303 @@ public sealed class LyraBugReportDialogTests : IDisposable
         Assert.Equal("Bug!", button.TextContent.Trim());
         Assert.Contains("menu-row", button.GetAttribute("class"));
         Assert.Equal("bug", button.GetAttribute("data-test"));
+    }
+
+    /// <summary>Cancel and Escape stay active while the report is sent: the send is cancelled, its late answer is
+    /// ignored and the dialog opens again.</summary>
+    [Theory]
+    [InlineData(201, "x")]
+    [InlineData(500, null)]
+    public async Task ClosingWhileSending_CancelsTheSend_AndTheDialogOpensAgain(int status, string? id)
+    {
+        var cut = Render(speech: false);
+        var submit = _module.Setup<LyraBugReportDialog.SubmitResult>("submit", _ => true);
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        await cut.Find("textarea").InputAsync(new() { Value = "Broken" });
+        var sending = cut.Find(".lyra-bug-report__send").ClickAsync(new());
+
+        await cut.InvokeAsync(cut.Instance.OnDialogClosed);
+        submit.SetResult(new LyraBugReportDialog.SubmitResult(status, id, null));
+        await sending;
+        Assert.Empty(cut.FindAll("textarea"));
+        await cut.InvokeAsync(Launcher.OpenAsync);
+
+        Assert.Equal(2, _module.Invocations["capture"].Count);
+        Assert.Equal("", cut.Find("textarea").GetAttribute("value"));
+        Assert.Empty(cut.FindAll(".lyra-bug-report__message"));
+        Assert.Equal(_module.Invocations["submit"].Single().Arguments[1], _module.Invocations["cancelSubmit"].Single().Arguments[0]);
+    }
+
+    [Fact]
+    public async Task TheAnswerOfACancelledSend_DoesNotTouchTheNextDraft()
+    {
+        var cut = Render(speech: false);
+        var submit = _module.Setup<LyraBugReportDialog.SubmitResult>("submit", _ => true);
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        await cut.Find("textarea").InputAsync(new() { Value = "Broken" });
+        var sending = cut.Find(".lyra-bug-report__send").ClickAsync(new());
+        await cut.InvokeAsync(cut.Instance.OnDialogClosed);
+        await cut.InvokeAsync(Launcher.OpenAsync);
+
+        submit.SetResult(new LyraBugReportDialog.SubmitResult(201, "x", null));
+        await sending;
+
+        Assert.Single(cut.FindAll(".lyra-bug-report__send"));
+        Assert.Empty(cut.FindAll(".lyra-bug-report__message"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADialogTheBrowserDidNotShow_CanBeOpenedAgain(bool timeout)
+    {
+        var cut = Render(speech: false);
+        _module.SetupVoid("showDialog", _ => true).SetException(timeout
+            ? new TaskCanceledException()
+            : (Exception)new JSException("not connected"));
+
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        await cut.InvokeAsync(Launcher.OpenAsync);
+
+        Assert.Equal(2, _module.Invocations["capture"].Count);
+        Assert.Empty(cut.FindAll("textarea"));
+    }
+
+    [Fact]
+    public async Task ASendThatTimesOut_IsAFailure_AndKeepsTheText()
+    {
+        var cut = Render(speech: false);
+        _module.Setup<LyraBugReportDialog.SubmitResult>("submit", _ => true).SetException(new TaskCanceledException("the browser did not answer"));
+        await cut.InvokeAsync(Launcher.OpenAsync);
+
+        await cut.Find("textarea").InputAsync(new() { Value = "Broken" });
+        await cut.Find(".lyra-bug-report__send").ClickAsync(new());
+
+        Assert.Contains("Sending failed (the browser did not answer). Try again.", cut.Find(".lyra-bug-report__message").TextContent);
+        Assert.Equal("Broken", cut.Find("textarea").GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task ACaptureThatTimesOut_StillOpensTheDialog()
+    {
+        var cut = Render(speech: false);
+        _module.Setup<LyraBugReportDialog.CaptureResult>("capture", _ => true).SetException(new TaskCanceledException("too slow"));
+
+        await cut.InvokeAsync(Launcher.OpenAsync);
+
+        Assert.Contains("Screenshot unavailable: too slow", cut.Markup);
+        Assert.Single(cut.FindAll("textarea"));
+    }
+
+    [Fact]
+    public async Task AScriptCallThatTimesOut_IsAFailure_NotAnException()
+    {
+        var script = new BugReportScript(new TimingOutScript());
+        Assert.False(await script.LoadAsync("module.js"));
+        Assert.Equal("too slow", script.Failure);
+
+        var loaded = new BugReportScript(new TimingOutScript(loads: true));
+        Assert.True(await loaded.LoadAsync("module.js"));
+        Assert.False(await loaded.RunAsync("install"));
+        Assert.Equal("fallback", await loaded.CallAsync("isSpeechSupported", "fallback"));
+        Assert.Equal("too slow", loaded.Failure);
+        await loaded.DisposeAsync();
+    }
+
+    /// <summary>What the user takes out of the description leaves the transcript too, and is not sent.</summary>
+    [Fact]
+    public async Task WhatIsRemovedFromTheDescription_IsNotSentInTheTranscript()
+    {
+        var cut = await OpenAndDictate("the grid is empty", "my name is Sample Person", "call me at noon");
+
+        await cut.Find("textarea").InputAsync(new() { Value = "the grid is empty call me " });
+        Assert.Equal("the grid is empty", cut.Find("#lyra-bug-report-transcript").GetAttribute("value"));
+        await cut.Find(".lyra-bug-report__send").ClickAsync(new());
+
+        Assert.Equal("the grid is empty", SentDraft().VoiceTranscript);
+    }
+
+    [Fact]
+    public async Task ADescriptionEmptiedAfterDictation_SendsNoTranscript()
+    {
+        var cut = await OpenAndDictate("my name is Sample Person");
+
+        await cut.Find("textarea").InputAsync(new() { Value = "" });
+        await cut.Find("textarea").InputAsync(new() { Value = "The export is empty" });
+        await cut.Find(".lyra-bug-report__send").ClickAsync(new());
+
+        Assert.Null(SentDraft().VoiceTranscript);
+    }
+
+    [Theory]
+    [InlineData("the grid is", "the grid is")]
+    [InlineData("", null)]
+    public async Task TheTranscript_CanBeEditedOrCleared(string edited, string? sent)
+    {
+        var cut = await OpenAndDictate("the grid is empty");
+
+        await cut.Find("#lyra-bug-report-transcript").InputAsync(new() { Value = edited });
+        Assert.Equal(edited, cut.Find("#lyra-bug-report-transcript").GetAttribute("value"));
+        await cut.Find(".lyra-bug-report__send").ClickAsync(new());
+
+        Assert.Equal(sent, SentDraft().VoiceTranscript);
+    }
+
+    /// <summary>What the user typed in the transcript is theirs: a change of the description leaves it alone, and only
+    /// what is dictated after that still follows the description.</summary>
+    [Fact]
+    public async Task AnEditedTranscript_IsKept_WhenTheDescriptionChanges()
+    {
+        var cut = await OpenAndDictate("the grid is empty");
+        await cut.Find("#lyra-bug-report-transcript").InputAsync(new() { Value = "the grid is empty, said Sample Person" });
+
+        await cut.Find("textarea").InputAsync(new() { Value = "the grid was empty" });
+        Assert.Equal("the grid is empty, said Sample Person", cut.Find("#lyra-bug-report-transcript").GetAttribute("value"));
+
+        await cut.InvokeAsync(() => cut.Instance.OnDictation(DraftId, "call me", ""));
+        Assert.Equal("the grid is empty, said Sample Person call me", cut.Find("#lyra-bug-report-transcript").GetAttribute("value"));
+        await cut.Find("textarea").InputAsync(new() { Value = "the grid was empty" });
+        await cut.Find(".lyra-bug-report__send").ClickAsync(new());
+
+        Assert.Equal("the grid is empty, said Sample Person", SentDraft().VoiceTranscript);
+    }
+
+    [Fact]
+    public async Task AnEditedTranscript_DoesNotReachTheNextDraft()
+    {
+        var cut = await OpenAndDictate("the grid is empty");
+        await cut.Find("#lyra-bug-report-transcript").InputAsync(new() { Value = "edited" });
+        await cut.InvokeAsync(cut.Instance.OnDialogClosed);
+
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        await cut.InvokeAsync(() => cut.Instance.OnDictation(DraftId, "another bug", ""));
+
+        Assert.Equal("another bug", cut.Find("#lyra-bug-report-transcript").GetAttribute("value"));
+    }
+
+    /// <summary>The recognition gives its last words after it is asked to stop: the report waits for them.</summary>
+    [Theory]
+    [InlineData("the grid is empty since this morning", "the grid is empty")]
+    [InlineData("since this morning")]
+    public async Task TheLastDictatedWords_AreInTheReportSent(string sent, params string[] before)
+    {
+        var cut = await OpenAndDictate(before);
+        var stop = _module.SetupVoid("stopDictation");
+        var sending = cut.Find(".lyra-bug-report__send").ClickAsync(new());
+        Assert.Empty(_module.Invocations["submit"]);
+
+        await cut.InvokeAsync(() => cut.Instance.OnDictation(DraftId, "since this morning", ""));
+        await cut.InvokeAsync(() => cut.Instance.OnDictationEnded(DraftId));
+        stop.SetVoidResult();
+        await sending;
+
+        Assert.Equal(sent, SentDraft().Description);
+        Assert.Equal(sent, SentDraft().VoiceTranscript);
+    }
+
+    [Fact]
+    public async Task TheWordsOfACancelledReport_DoNotReachTheNextOne()
+    {
+        var cut = await OpenAndDictate("the grid is empty");
+        var cancelled = DraftId;
+        await cut.InvokeAsync(cut.Instance.OnDialogClosed);
+        await cut.InvokeAsync(() => cut.Instance.OnDictation(cancelled, "too late", ""));
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        await cut.Find(".lyra-bug-report__dictate").ClickAsync(new());
+
+        await cut.InvokeAsync(() => cut.Instance.OnDictation(cancelled, "call me", "at"));
+        await cut.InvokeAsync(() => cut.Instance.OnDictationError(cancelled, "aborted"));
+        await cut.InvokeAsync(() => cut.Instance.OnDictationEnded(cancelled));
+
+        Assert.Equal("", cut.Find("textarea").GetAttribute("value"));
+        Assert.Empty(cut.FindAll("#lyra-bug-report-transcript"));
+        Assert.DoesNotContain("aborted", cut.Markup);
+        Assert.Equal("true", cut.Find(".lyra-bug-report__dictate").GetAttribute("aria-pressed"));
+    }
+
+    [Fact]
+    public async Task ADictationStartedAsTheDialogCloses_IsStopped()
+    {
+        var cut = Render(speech: true);
+        var start = _module.Setup<bool>("startDictation", _ => true);
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        var starting = cut.Find(".lyra-bug-report__dictate").ClickAsync(new());
+        await cut.InvokeAsync(cut.Instance.OnDialogClosed);
+
+        start.SetResult(true);
+        await starting;
+        await cut.InvokeAsync(Launcher.OpenAsync);
+
+        Assert.Equal(2, _module.Invocations["stopDictation"].Count);
+        Assert.Equal("false", cut.Find(".lyra-bug-report__dictate").GetAttribute("aria-pressed"));
+    }
+
+    /// <summary>The server keeps the first version it stored: a correction sent after a lost answer is said not to be
+    /// in it, the same text sent again is simply saved.</summary>
+    [Theory]
+    [InlineData("Broken again", 200, true)]
+    [InlineData("Broken", 200, false)]
+    [InlineData("Broken again", 201, false)]
+    public async Task ACorrectionTheServerDidNotStore_IsSaid(string second, int status, bool said)
+    {
+        var cut = Render(speech: false);
+        var submit = _module.Setup<LyraBugReportDialog.SubmitResult>("submit", _ => true);
+        submit.SetException(new TaskCanceledException("the browser did not answer"));
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        await cut.Find("textarea").InputAsync(new() { Value = "Broken" });
+        await cut.Find(".lyra-bug-report__send").ClickAsync(new());
+
+        _module.Setup<LyraBugReportDialog.SubmitResult>("submit", _ => true).SetResult(new LyraBugReportDialog.SubmitResult(status, "x", null));
+        await cut.Find("textarea").InputAsync(new() { Value = second });
+        await cut.Find(".lyra-bug-report__send").ClickAsync(new());
+
+        var message = cut.Find(".lyra-bug-report__message");
+        Assert.Equal(said, message.TextContent.Contains("had already saved this report. Your last changes may not be in it", StringComparison.Ordinal));
+        Assert.Equal(!said, message.TextContent.Contains("Thank you", StringComparison.Ordinal));
+        Assert.Equal(said ? "alert" : "status", message.GetAttribute("role"));
+        Assert.Empty(cut.FindAll(".lyra-bug-report__send"));
+    }
+
+    [Fact]
+    public async Task Dictation_StopsAtTheLongestDescription()
+    {
+        var longest = new string('a', LyraBugReportDialog.MaxDescription - 5);
+        var cut = await OpenAndDictate(longest, "one more sentence");
+
+        Assert.Equal(longest, cut.Find("textarea").GetAttribute("value"));
+        Assert.Equal(longest, cut.Find("#lyra-bug-report-transcript").GetAttribute("value"));
+        Assert.Contains("Dictation stopped: the description is full (10000 characters)", cut.Markup);
+        Assert.Equal("false", cut.Find(".lyra-bug-report__dictate").GetAttribute("aria-pressed"));
+        Assert.Single(_module.Invocations["stopDictation"]);
+    }
+
+    private async Task<IRenderedComponent<LyraBugReportDialog>> OpenAndDictate(params string[] phrases)
+    {
+        var cut = Render(speech: true);
+        _module.Setup<bool>("startDictation", _ => true).SetResult(true);
+        _module.Setup<LyraBugReportDialog.SubmitResult>("submit", _ => true).SetResult(new LyraBugReportDialog.SubmitResult(201, "x", null));
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        await cut.Find(".lyra-bug-report__dictate").ClickAsync(new());
+        foreach (var phrase in phrases)
+            await cut.InvokeAsync(() => cut.Instance.OnDictation(DraftId, phrase, ""));
+        return cut;
+    }
+
+    private LyraBugReportDialog.Draft SentDraft() =>
+        Assert.IsType<LyraBugReportDialog.Draft>(_module.Invocations["submit"].Single().Arguments[2]);
+
+    /// <summary>A script runtime whose calls time out; the module's import too unless <paramref name="loads"/>.</summary>
+    private sealed class TimingOutScript(bool loads = false) : IJSRuntime, IJSObjectReference
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            loads && identifier == "import"
+                ? ValueTask.FromResult((TValue)(object)this)
+                : ValueTask.FromException<TValue>(new TaskCanceledException("too slow"));
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            ValueTask.FromException<TValue>(new TaskCanceledException("too slow"));
+
+        public ValueTask DisposeAsync() => ValueTask.FromException(new TaskCanceledException("too slow"));
     }
 
     [Fact]

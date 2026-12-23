@@ -20,6 +20,7 @@
   <data name="Dictating" xml:space="preserve"><value>Listening…</value></data>
   <data name="DictationUnavailable" xml:space="preserve"><value>Voice dictation is not available in this browser: describe the bug in writing.</value></data>
   <data name="DictationError" xml:space="preserve"><value>Dictation stopped: {0}</value></data>
+  <data name="DictationFull" xml:space="preserve"><value>the description is full ({0} characters), the last sentence was not added</value></data>
   <data name="DictationNotice" xml:space="preserve"><value>Dictation uses the browser&apos;s speech recognition, which may send the audio to its vendor&apos;s service.</value></data>
   <data name="TranscriptLabel" xml:space="preserve"><value>Transcript</value></data>
   <data name="Attached" xml:space="preserve"><value>Attached automatically: page address, version, browser, recent errors and failed calls. Never your passwords, cookies or form entries.</value></data>
@@ -31,6 +32,7 @@
   <data name="DescriptionRequired" xml:space="preserve"><value>Describe the bug in writing or by voice.</value></data>
   <data name="SendFailed" xml:space="preserve"><value>Sending failed ({0}). Try again.</value></data>
   <data name="SentWithoutScreenshot" xml:space="preserve"><value>Thank you, the report is saved, without the screenshot: it was larger than the server accepts.</value></data>
+  <data name="AlreadySaved" xml:space="preserve"><value>An earlier attempt, left without an answer, had already saved this report. Your last changes may not be in it: to send them, make a new report.</value></data>
   <data name="SignInRequired" xml:space="preserve"><value>Sign in to report a bug: the server only accepts reports from signed-in users.</value></data>
   <data name="BugsTitle" xml:space="preserve"><value>Bug reports</value></data>
   <data name="BugsScope" xml:space="preserve"><value>The reports sent by the application&apos;s users. Times in UTC.</value></data>

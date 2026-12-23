@@ -2,7 +2,10 @@
 // The browser side of the bug reports: the rings of recent console messages, errors, failed calls and navigations
 // (installed once, as soon as the dialog renders), the capture of the current page, the speech dictation, and the
 // sending of the report to the application's own server. Nothing here talks to a third party: the screenshot is
-// rasterized in the page by modern-screenshot (MIT), loaded on the first capture only.
+// rasterized in the page by modern-screenshot (MIT), loaded on the first capture only; lyra-bug-report-mask.js says what
+// it leaves out and blanks.
+
+import { isCopied, mask, unmark, watchSecretFields } from './lyra-bug-report-mask.js';
 
 const MAX_CONSOLE = 50;
 const MAX_ERRORS = 30;
@@ -17,7 +20,14 @@ const MAX_STATE_DEPTH = 6;
 const MAX_STATE_ITEMS = 100;
 const MAX_STATE_VALUES = 2000;
 const MAX_STATE_CHARACTERS = 200_000;
-const SENSITIVE = 'input[type=password], [autocomplete^="cc-"], [autocomplete="one-time-code"], [data-lyra-sensitive]';
+// The longest wait for the speech recognition's last words once it is asked to stop.
+const DICTATION_STOP_MS = 2000;
+// How long a call to the component waits for a lost connection to come back, before it is tried all the same: what
+// Blazor keeps a disconnected circuit for, by default.
+const RECONNECTION_MS = 180_000;
+// The classes Blazor sets on the host's #components-reconnect-modal while the connection is lost; it takes them off, and
+// sets components-reconnect-hide, once it is back.
+const LOST_CONNECTION = ['show', 'retrying', 'failed', 'paused', 'resume-failed', 'rejected'].map(name => `components-reconnect-${name}`);
 
 const state = {
     installed: false,
@@ -28,7 +38,10 @@ const state = {
     hooks: new Map(),
     headers: null,
     shots: new Map(),
-    recognition: null,
+    sends: new Map(),
+    draftId: null,
+    dictation: null,
+    reconnection: null,
 };
 
 // #region redaction: run as it ships by tests/redaction-cases.mjs, keep it free of browser objects.
@@ -337,7 +350,7 @@ function wrapHistory() {
     record();
 }
 
-/** Installs the rings once; later calls do nothing. */
+/** Installs the rings and the watch on secret fields once; later calls do nothing. */
 export function install() {
     if (state.installed) return;
     state.installed = true;
@@ -352,6 +365,7 @@ export function install() {
     }, MAX_ERRORS));
     wrapFetch();
     wrapHistory();
+    watchSecretFields();
     // The host registers its own state and, for a token-authenticated API, the headers of the report's request.
     window.LyraBugReport = {
         registerState(name, provider) { state.hooks.set(String(name), provider); },
@@ -368,18 +382,10 @@ function nextFrame() {
     return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 
-function mask(node) {
-    if (!(node instanceof Element) || !node.matches(SENSITIVE)) return;
-    if ('value' in node) node.value = '';
-    node.setAttribute('value', '');
-    node.replaceChildren();
-    node.style.background = '#9e9e9e';
-    node.style.color = 'transparent';
-}
-
 /** Rasterizes the current page (the visible viewport) to PNG; the dialog is not open yet, so it is not on it. */
 export async function capture(draftId, excludeSelector) {
     discardScreenshot(draftId);
+    const marked = [];
     try {
         await nextFrame();
         const { domToBlob } = await import('./lib/modern-screenshot/modern-screenshot.mjs');
@@ -390,7 +396,7 @@ export async function capture(draftId, excludeSelector) {
             type: 'image/png',
             width, height, scale: ratio,
             style: { transform: `translate(${-window.scrollX}px, ${-window.scrollY}px)` },
-            filter: node => !(node instanceof Element && excludeSelector && node.matches(excludeSelector)),
+            filter: node => isCopied(node, excludeSelector, marked),
             onCloneEachNode: mask,
         });
         if (!blob || blob.size === 0) throw new Error('empty image');
@@ -399,6 +405,8 @@ export async function capture(draftId, excludeSelector) {
         return { ok: true, url, width: Math.round(width * ratio), height: Math.round(height * ratio), bytes: blob.size, error: null };
     } catch (error) {
         return { ok: false, url: null, width: 0, height: 0, bytes: 0, error: cut(describe(error)) };
+    } finally {
+        unmark(marked);
     }
 }
 
@@ -408,10 +416,56 @@ export function discardScreenshot(draftId) {
     state.shots.delete(draftId);
 }
 
-export function showDialog(dialog, dotnet) {
+/**
+ * Whether Blazor says that the connection to the server is lost. It says so by a class: on the host's own element when
+ * there is one, else inside the shadow root of the display it creates. Never by how the element looks: a host hides its
+ * element as it likes.
+ */
+function isReconnecting() {
+    const display = document.getElementById('components-reconnect-modal');
+    if (!display) return false;
+    return LOST_CONNECTION.some(name => display.classList.contains(name))
+        || !!display.shadowRoot?.querySelector('.components-reconnect-visible');
+}
+
+/**
+ * Null while the server can be reached; else a promise for the connection's return, shared by all that wait so they go on
+ * in order. A message sent meanwhile would be lost, as an error in the console that no caller can catch.
+ */
+function reconnection() {
+    if (state.reconnection || !isReconnecting()) return state.reconnection;
+    console.warn('Bug report: the connection to the server is lost, the dialog waits for it.');
+    const wait = async () => {
+        const end = performance.now() + RECONNECTION_MS;
+        while (isReconnecting() && performance.now() < end) await new Promise(resolve => setTimeout(resolve, 250));
+        state.reconnection = null;
+    };
+    state.reconnection = wait();
+    return state.reconnection;
+}
+
+/** Calls the dialog's component, at once unless the connection is lost; the console says when it does not answer. */
+async function notify(dotnet, method, ...args) {
+    const waiting = reconnection();
+    if (waiting) await waiting;
+    try {
+        await dotnet.invokeMethodAsync(method, ...args);
+    } catch (error) {
+        console.warn(`Bug report: the application did not answer ${method}.`, error);
+    }
+}
+
+export function showDialog(dialog, dotnet, draftId) {
+    state.draftId = draftId;
     if (!dialog.dataset.lyraBound) {
         dialog.dataset.lyraBound = '1';
-        dialog.addEventListener('close', () => dotnet.invokeMethodAsync('OnDialogClosed'));
+        dialog.addEventListener('close', () => {
+            // Here first, not only through the component: it may be out of reach for a while.
+            cancelSubmit(state.draftId);
+            stopDictation();
+            discardScreenshot(state.draftId);
+            notify(dotnet, 'OnDialogClosed');
+        });
     }
     if (!dialog.open) dialog.showModal();
 }
@@ -420,11 +474,21 @@ export function closeDialog(dialog) {
     if (dialog?.open) dialog.close();
 }
 
-export function startDictation(dotnet, language) {
+/** Starts the dictation of a draft; its words, its failure and its end reach the component with the draft's id. */
+export async function startDictation(dotnet, language, draftId) {
     const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
     if (typeof Recognition !== 'function') return false;
-    stopDictation();
+    await stopDictation();
     const recognition = new Recognition();
+    const dictation = { recognition };
+    dictation.ended = new Promise(resolve => {
+        recognition.onend = () => {
+            if (state.dictation === dictation) state.dictation = null;
+            // One that was given up on and ends late says nothing of the dictation started since.
+            if (state.dictation === null) notify(dotnet, 'OnDictationEnded', draftId);
+            resolve(true);
+        };
+    });
     recognition.lang = language;
     recognition.continuous = true;
     recognition.interimResults = true;
@@ -435,21 +499,30 @@ export function startDictation(dotnet, language) {
             const text = event.results[i][0].transcript;
             if (event.results[i].isFinal) final += text; else interim += text;
         }
-        dotnet.invokeMethodAsync('OnDictation', final, interim);
+        notify(dotnet, 'OnDictation', draftId, final, interim);
     };
-    recognition.onerror = event => dotnet.invokeMethodAsync('OnDictationError', String(event.error ?? 'error'));
-    recognition.onend = () => {
-        if (state.recognition === recognition) state.recognition = null;
-        dotnet.invokeMethodAsync('OnDictationEnded');
-    };
-    state.recognition = recognition;
+    recognition.onerror = event => notify(dotnet, 'OnDictationError', draftId, String(event.error ?? 'error'));
     recognition.start();
+    state.dictation = dictation;
     return true;
 }
 
-export function stopDictation() {
-    state.recognition?.stop();
-    state.recognition = null;
+/**
+ * Stops the dictation and waits for its end, which comes after its last words, DICTATION_STOP_MS at most: words later
+ * than that are dropped, they would show in a report already sent without them.
+ */
+export async function stopDictation() {
+    const dictation = state.dictation;
+    if (!dictation) return;
+    const { recognition } = dictation;
+    recognition.stop();
+    let timer;
+    const ended = await Promise.race([dictation.ended, new Promise(resolve => { timer = setTimeout(resolve, DICTATION_STOP_MS, false); })]);
+    clearTimeout(timer);
+    if (ended) return;
+    recognition.onresult = recognition.onerror = null;
+    recognition.abort();
+    if (state.dictation === dictation) state.dictation = null;
 }
 
 /**
@@ -505,7 +578,7 @@ function blazorState() {
     const ui = document.getElementById('blazor-error-ui');
     return {
         errorUiVisible: ui ? getComputedStyle(ui).display !== 'none' : null,
-        reconnectModalVisible: !!document.querySelector('#components-reconnect-modal[open], .components-reconnect-show'),
+        reconnectModalVisible: isReconnecting(),
     };
 }
 
@@ -553,12 +626,39 @@ async function outcome(response) {
     return { status: response.status, id: null, error: response.ok ? `no report id in the answer, HTTP ${response.status}` : `HTTP ${response.status}` };
 }
 
+/** The draft's cancellation, shared by its attempts: a retry never aborts the upload of the attempt before it. */
+function sendSignal(draftId) {
+    let controller = state.sends.get(draftId);
+    if (!controller) {
+        controller = new AbortController();
+        state.sends.set(draftId, controller);
+    }
+    return controller.signal;
+}
+
+/**
+ * Cancels what the draft is sending: nothing more is posted, and a request on its way is aborted. A report the server
+ * had already received in full stays stored.
+ */
+export function cancelSubmit(draftId) {
+    state.sends.get(draftId)?.abort();
+    state.sends.delete(draftId);
+}
+
 /**
  * Posts the report to the application's server: part "report" (JSON), part "screenshot" (PNG) unless removed. A
  * screenshot the server finds too large (413) does not lose the report: it is sent again without the screenshot. The
- * result has an id only when the server stored the report.
+ * result has an id only when the server stored the report. cancelSubmit() stops it. A result known while the connection
+ * is lost waits for it: the component could not receive it.
  */
 export async function submit(endpoint, draftId, draft) {
+    const result = await send(endpoint, draftId, draft);
+    await reconnection();
+    return result;
+}
+
+async function send(endpoint, draftId, draft) {
+    const signal = sendSignal(draftId);
     const report = {
         reportId: draft.reportId,
         description: draft.description ?? '',
@@ -573,9 +673,11 @@ export async function submit(endpoint, draftId, draft) {
         const form = new FormData();
         form.append('report', new Blob([json], { type: 'application/json' }), 'report.json');
         if (screenshot) form.append('screenshot', screenshot.blob, 'screenshot.png');
-        return fetch(endpoint, { method: 'POST', body: form, headers, credentials: 'same-origin', redirect: 'manual' });
+        return fetch(endpoint, { method: 'POST', body: form, headers, credentials: 'same-origin', redirect: 'manual', signal });
     };
     try {
+        // Collecting the state and the headers takes a while: a send cancelled meanwhile posts nothing, fetch() refuses
+        // an aborted signal.
         let response = await post(shot);
         const screenshotDropped = response.status === 413 && !!shot;
         if (screenshotDropped) response = await post(null);

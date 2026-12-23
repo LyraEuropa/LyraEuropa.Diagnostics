@@ -102,8 +102,8 @@ as escaped JSON does. The result keeps the text as written around what goes (`{\
 What this reading leaves as written (an escaped `&`, `?`, `=`, `:`, `@` or space, JSON escaped three times or
 more) is read by the second pass below, which decodes every encoding of a word.
 A shared list of cases (`tests/LyraEuropa.Diagnostics.Tests/redaction-cases.json`) is executed by the .NET tests
-against the server's rules, and by `node tests/redaction-cases.mjs` (no dependency, run by CI) against the browser's
-`redact()` and `cut()` as they ship:
+against the server's rules, and by `node tests/redaction-cases.mjs` (no dependency, run by `ylaunch.ps1` and CI)
+against the browser's `redact()` and `cut()` as they ship:
 
 1. The base64 payload of a `data:` address (an image, a file) is replaced whole, the media type stays
    (`data:image/png;base64,[redacted]`).
@@ -226,8 +226,24 @@ The page is rasterized in the browser by [modern-screenshot](https://github.com/
 shipped with the package as a static web asset and loaded on the first capture only. Why this method: no permission
 prompt, the capture is instant at the click, it works in every browser and in WebView2, and nothing outside the
 application is captured. The capture is taken after the menu closes and before the dialog opens, so neither is on it.
-Before rasterizing, `input[type=password]`, `[autocomplete^="cc-"]`, `[autocomplete="one-time-code"]` and every element
-marked `data-lyra-sensitive` are blanked and greyed in the copy (their values are never read).
+In the copy that is rasterized, these are blanked, unchecked and greyed, in the page, its open shadow roots and its
+same-origin iframes:
+
+- password fields, and text fields that hide what is typed in them with `-webkit-text-security`;
+- every field that has been one of these since the dialog was first rendered: a "show password" button that turns the
+  field into a text one, or takes that style off, does not make it readable;
+- fields whose `autocomplete` (a list of tokens, such as `billing cc-number`) holds `current-password`,
+  `new-password`, `one-time-code` or a `cc-` token;
+- every element marked `data-lyra-sensitive`, with all it contains, its background, its placeholder and its `::before`
+  and `::after` texts. A marked image (also through its `picture` or its `source`), `canvas`, `video`, `iframe`,
+  `object`, `embed`, `input type="image"` or SVG element is left out of the picture instead of greyed, so what follows
+  it may move; so is an SVG `use` that draws a marked element.
+
+The script sees that a field is hidden when the field is added, when its `type`, `class` or `style` changes, when a style
+sheet loads, when the field takes the focus or is typed in, and at each press, before the page handles it. It cannot tell
+in two cases, where the application must mark the field `data-lyra-sensitive`: a component that shows the password in
+another, new text field, and a field hidden by a class of one of its parents, then shown by code alone, without the user
+having used the field or pressed anything in between.
 
 Limits: only the application's page (not other windows nor the browser's own UI); cross-origin iframes and images
 served without CORS come out empty; a WebGL canvas may come out blank; the image is scaled down to at most 2560 px wide
@@ -237,9 +253,33 @@ empty image. The user can remove the screenshot before sending.
 ### Voice
 
 Dictation uses the browser's own speech recognition (`SpeechRecognition` / `webkitSpeechRecognition`), in the UI
-culture's language; the transcript is appended to the description and sent as `voiceTranscript`. The browser may send
+culture's language; each final sentence is appended to the description and to a transcript, sent as
+`voiceTranscript`. The browser may send
 the audio to its vendor's service, which the dialog states. Where the API is absent (Firefox, some WebViews), no
 dictation button is shown and a sentence says so; nothing pretends to listen.
+
+The user can edit or clear the transcript, and what is shown there is what is sent. A dictated sentence that is no
+longer in the description (removed or reworded there) leaves the transcript, so nothing taken out is sent behind the
+user's back. Once the user edits the transcript, what it holds is their own text: no change of the description touches
+it any more, and only the sentences dictated after that edit still follow the description. Dictation is bounded like typing, 10,000 characters:
+a sentence that does not fit is not added, the dictation stops and says so.
+
+Sending stops the dictation and waits for its last words, two seconds at most, so what the dialog shows is what is
+sent; words that come later are dropped, and so are the words of a report cancelled meanwhile. A report whose description
+is empty and whose transcript is not is stored with the transcript as its description.
+
+### Cancelling and slow browsers
+
+Cancel and Escape stay active while the report is sent: they cancel the send (nothing more is posted, a request on its
+way is aborted) and the dialog can be opened again at once. A report the server had already received in full stays
+stored. The browser cancels the send itself, so closing the dialog works even while the connection to the server is lost:
+the console says so, and the dialog can be opened again once the connection is back. The script knows it by the classes
+Blazor sets (`components-reconnect-show`, `-retrying`, `-failed`, `-paused`, `-resume-failed`, `-rejected`) on the
+application's own `#components-reconnect-modal`, however the application hides that element, or by Blazor's built-in
+display. A script call the browser does not answer within the interop timeout (one minute by default on Blazor Server)
+is shown as a failure and the text stays; sending again is safe, the server recognises the report by its id. It keeps
+the first version it received: when the text was changed between two attempts and the first had been stored after all, the
+dialog says that the last changes may not be in the report.
 
 ## Storage
 
@@ -265,8 +305,9 @@ several schemes and no default one); a signed-in user the policy refuses gets
 signed-in user. The browser does not follow redirects either (`redirect: 'manual'`, a redirect reads as 401), and announces a
 report as saved only when the server's JSON answer carries its id. The dialog tells a user who is not signed in (401)
 to sign in, and when the screenshot alone is too large (413) it sends the report again without it and says so: the
-report is never lost to the screenshot's size. `node tests/bug-report-client.mjs` (run by CI) runs the browser module
-as it ships against a local HTTP server for these answers.
+report is never lost to the screenshot's size. `node tests/bug-report-client.mjs` (run by `ylaunch.ps1` and CI) runs
+the browser module as it ships against a local HTTP server for these answers, the screenshot's mask and the cancelling
+of a send.
 
 ## Central collector (optional)
 

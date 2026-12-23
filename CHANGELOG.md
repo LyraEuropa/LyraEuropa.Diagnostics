@@ -31,6 +31,23 @@ Notable changes to this project are documented here, following the Keep a Change
 
 ### Fixed
 
+- The bug report dialog: closing it while the report is being sent cancels the send, and "Report a bug" opens it again
+  instead of doing nothing until the page is reloaded.
+- The bug report's screenshot also masks `current-password` and `new-password` fields, `cc-*` tokens anywhere in an
+  `autocomplete` list, the checked state of such a choice, and the fields of same-origin iframes.
+- The bug report's screenshot no longer shows a marked (`data-lyra-sensitive`) image, canvas, video, iframe or SVG
+  drawing, nor the background, placeholder and `::before` or `::after` text of a marked element. It also blanks a
+  password shown by a "show password" button, whether that button changes the field's type or its style, and a field
+  hidden with `-webkit-text-security`.
+- The voice transcript can be edited or cleared, a dictated sentence removed from the description is no longer sent in
+  it unless the user has edited the transcript, and dictation stops at 10,000 characters.
+- The last dictated words are in the report that is sent, and the words of a cancelled report no longer reach the next
+  one. A report with a transcript and no description is stored with the transcript as its description.
+- The bug report dialog says so when the server had already stored an earlier version of a report corrected and sent
+  again. Closing it while the connection to the server is lost cancels the send, and it opens again once the connection
+  is back. The report's browser state says whether Blazor's own reconnection display is shown, not only the host's.
+- A script call of the bug report dialog that times out shows a failure and keeps the text, instead of ending the
+  Blazor circuit.
 - Saving a rule no longer fails on Windows while the rules are being read, by a journal screen that polls for example
   (also in 1.0.0). A change of the default store waits its turn behind the changes made before it, holding no thread, as
   long as they are saved and at most ten seconds, then at most one second for another process holding the file. When a

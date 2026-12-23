@@ -153,6 +153,9 @@ internal sealed class BugReportSubmission(
         var transcript = Text(root["voiceTranscript"]);
         if (!AreValid(description, transcript))
             return null;
+        // A report always has a description, as the collector's contract asks: one only dictated is described by it.
+        if (string.IsNullOrWhiteSpace(description))
+            description = transcript!;
         var page = root["page"] as JsonObject;
         var url = Cut(Text(page?["url"]) ?? "", MaxUrl);
         var title = Cut(Text(page?["title"]) ?? "", MaxTitle);

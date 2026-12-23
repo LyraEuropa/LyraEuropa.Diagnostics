@@ -34,7 +34,7 @@
         </section>
         <p class="lyra-bug-report__description">
             <label for="lyra-bug-report-text">@L["DescriptionLabel"]</label><br />
-            <textarea id="lyra-bug-report-text" rows="5" cols="50" maxlength="@MaxDescription" @bind="_description" @bind:event="oninput" disabled="@IsBusy"></textarea>
+            <textarea id="lyra-bug-report-text" rows="5" cols="50" maxlength="@MaxDescription" @bind="_description" @bind:event="oninput" @bind:after="PruneTranscript" disabled="@IsBusy"></textarea>
         </p>
         <div class="lyra-bug-report__voice">
             @if (_speechSupported)
@@ -47,9 +47,12 @@
                     <span role="status">@L["Dictating"] @_interim</span>
                 }
                 <p><small>@L["DictationNotice"]</small></p>
-                @if (!string.IsNullOrWhiteSpace(_transcript))
+                @if (_dictated)
                 {
-                    <p class="lyra-bug-report__transcript"><strong>@L["TranscriptLabel"]</strong> @_transcript</p>
+                    <p class="lyra-bug-report__transcript">
+                        <label for="lyra-bug-report-transcript"><strong>@L["TranscriptLabel"]</strong></label><br />
+                        <textarea id="lyra-bug-report-transcript" rows="3" cols="50" maxlength="@MaxDescription" @bind="Transcript" @bind:event="oninput" disabled="@IsBusy"></textarea>
+                    </p>
                 }
                 @if (_dictationError is not null)
                 {

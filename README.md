@@ -382,7 +382,7 @@ app.MapLyraBugReports("Admin");                             // POST /bugs/report
 ```
 
 A click captures the current page, then opens a dialog: a description, voice dictation where the browser has speech
-recognition, a preview of the screenshot the user may remove. The server adds the user from its claims, the version,
+recognition (with a transcript the user may edit or clear), a preview of the screenshot the user may remove. The server adds the user from its claims, the version,
 the culture, the recent warnings and errors, the performance figures and the host's own `IBugReportStateProvider`
 states, redacts secrets, and stores the report; administrators read it on `/bugs`. An optional outbox forwards each
 report to a central collector (`LyraBugReports:Collector:BaseUrl` and `Key`), with retry and backoff, idempotent by
@@ -504,8 +504,7 @@ events as they are.
 - Sample only (`samples/LyraEuropa.Diagnostics.Sample.Maui`, not packed): `Microsoft.AspNetCore.Components.WebView.Maui`
   and `Microsoft.Extensions.Logging.Debug` (MIT).
 - Tests only: `xunit.v3` (Apache-2.0), `bunit` (MIT), `Microsoft.AspNetCore.TestHost` (MIT), `coverlet.MTP` (MIT),
-  `Microsoft.Testing.Extensions.TrxReport` (MIT). `node tests/remote-assistance-serializer.mjs` checks the masking of the
-  remote assistance browser script with Node.js 18 or later, no package.
+  `Microsoft.Testing.Extensions.TrxReport` (MIT). The browser scripts are tested with Node.js 18 or later, no package.
 - Development only: `dotnet-reportgenerator-globaltool` (Apache-2.0), a local tool pinned in `.config/dotnet-tools.json`
   that merges coverage reports for a local coverage run (continuous integration does not use it); restored on demand, no global install needed.
 
@@ -514,7 +513,12 @@ events as they are.
 ```powershell
 dotnet build LyraEuropa.Diagnostics.slnx --configuration Release
 dotnet test --project tests/LyraEuropa.Diagnostics.Tests/LyraEuropa.Diagnostics.Tests.csproj --configuration Release
+./scripts/browser-tests.ps1
 ```
+
+`scripts/browser-tests.ps1` runs the Node.js tests of the browser scripts (what the remote assistance page serializer
+masks, the redaction, the bug report client). Node.js 18 or later is required: the script fails without it.
+`ylaunch.ps1` runs it with every test run, so before every push, and continuous integration runs it too.
 
 The MAUI package, its tests and the sample build apart, on Windows with the `maui-windows` workload
 (`dotnet workload install maui-windows`):

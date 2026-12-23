@@ -20,6 +20,7 @@
   <data name="Dictating" xml:space="preserve"><value>Dictée en cours…</value></data>
   <data name="DictationUnavailable" xml:space="preserve"><value>La dictée vocale n&apos;est pas disponible dans ce navigateur : décrivez le bug par écrit.</value></data>
   <data name="DictationError" xml:space="preserve"><value>La dictée s&apos;est arrêtée : {0}</value></data>
+  <data name="DictationFull" xml:space="preserve"><value>la description est pleine ({0} caractères), la dernière phrase n&apos;a pas été ajoutée</value></data>
   <data name="DictationNotice" xml:space="preserve"><value>La dictée utilise la reconnaissance vocale du navigateur, qui peut transmettre l&apos;audio au service de son éditeur.</value></data>
   <data name="TranscriptLabel" xml:space="preserve"><value>Transcription</value></data>
   <data name="Attached" xml:space="preserve"><value>Joints automatiquement : adresse de la page, version, navigateur, erreurs récentes et appels en échec. Jamais vos mots de passe, cookies ni saisies.</value></data>
@@ -31,6 +32,7 @@
   <data name="DescriptionRequired" xml:space="preserve"><value>Décrivez le bug par écrit ou à la voix.</value></data>
   <data name="SendFailed" xml:space="preserve"><value>L&apos;envoi a échoué ({0}). Réessayez.</value></data>
   <data name="SentWithoutScreenshot" xml:space="preserve"><value>Merci, le signalement est enregistré, sans la capture : elle dépassait la taille acceptée par le serveur.</value></data>
+  <data name="AlreadySaved" xml:space="preserve"><value>Le signalement était déjà enregistré par un envoi précédent, resté sans réponse. Vos dernières modifications peuvent ne pas y être : pour les transmettre, faites un nouveau signalement.</value></data>
   <data name="SignInRequired" xml:space="preserve"><value>Connectez-vous pour signaler un bug : le serveur n&apos;accepte que les signalements des utilisateurs connectés.</value></data>
   <data name="BugsTitle" xml:space="preserve"><value>Bugs</value></data>
   <data name="BugsScope" xml:space="preserve"><value>Les signalements envoyés par les utilisateurs de l&apos;application. Heures en UTC.</value></data>
