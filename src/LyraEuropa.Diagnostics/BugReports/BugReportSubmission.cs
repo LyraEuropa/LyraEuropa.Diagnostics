@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
@@ -42,58 +43,63 @@ internal sealed class BugReportSubmission(
         if (Refusal(context, maxBody) is { } refusal)
             return refusal;
 
-        IFormCollection form;
+        var content = await ReadContentAsync(context, limits, maxBody);
+        return content.IsRefused ? content.Refusal : await StoreAsync(context, content.Value);
+    }
+
+    /// <summary>The body of a request: the browser's part of the report and its screenshot, or the answer that refuses
+    /// them.</summary>
+    private static async Task<Reading<Content>> ReadContentAsync(HttpContext context, BugReportOptions limits, long maxBody)
+    {
+        var form = await ReadFormAsync(context, maxBody);
+        if (form.IsRefused)
+            return Refused<Content>(form.Refusal);
+        var reportBytes = await ReportBytesAsync(form.Value, context.RequestAborted);
+        if (reportBytes is null)
+            return Refused<Content>(TypedResults.BadRequest());
+        if (reportBytes.LongLength > limits.MaxReportBytes)
+            return Refused<Content>(TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge));
+        if (Parse(reportBytes) is not { } draft)
+            return Refused<Content>(TypedResults.BadRequest());
+        if (form.Value.Files.GetFile("screenshot") is not { } file)
+            return new(new Content(draft, null), null);
+        if (file.Length > limits.MaxScreenshotBytes)
+            return Refused<Content>(TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge));
+        var screenshot = await ReadAsync(file, context.RequestAborted);
+        return screenshot.AsSpan().StartsWith(PngSignature)
+            ? new(new Content(draft, screenshot), null)
+            : Refused<Content>(TypedResults.StatusCode(StatusCodes.Status415UnsupportedMediaType));
+    }
+
+    /// <summary>The multipart form of the request, or the answer to a body too large or malformed.</summary>
+    private static async Task<Reading<IFormCollection>> ReadFormAsync(HttpContext context, long maxBody)
+    {
         try
         {
             // A body without a Content-Length (chunked) is counted as it is read and refused with 413 past the limit.
             context.Request.Body = new BugReportBodyLimit(context.Request.Body, maxBody);
-            form = await context.Request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = maxBody }, context.RequestAborted);
+            var form = await context.Request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = maxBody }, context.RequestAborted);
+            return new(form, null);
         }
         catch (BugReportBodyTooLargeException)
         {
-            return TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            return Refused<IFormCollection>(TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge));
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException && !context.RequestAborted.IsCancellationRequested)
         {
             // A malformed multipart body.
-            return TypedResults.BadRequest();
+            return Refused<IFormCollection>(TypedResults.BadRequest());
         }
-        var reportBytes = await ReportBytesAsync(form, context.RequestAborted);
-        if (reportBytes is null)
-            return TypedResults.BadRequest();
-        if (reportBytes.LongLength > limits.MaxReportBytes)
-            return TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge);
-        if (Parse(reportBytes) is not { } draft)
-            return TypedResults.BadRequest();
+    }
 
-        byte[]? screenshot = null;
-        if (form.Files.GetFile("screenshot") is { } file)
-        {
-            if (file.Length > limits.MaxScreenshotBytes)
-                return TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge);
-            screenshot = await ReadAsync(file, context.RequestAborted);
-            if (!screenshot.AsSpan().StartsWith(PngSignature))
-                return TypedResults.StatusCode(StatusCodes.Status415UnsupportedMediaType);
-        }
-
+    /// <summary>Stores a report not stored yet and wakes the outbox.</summary>
+    private async Task<IResult> StoreAsync(HttpContext context, Content content)
+    {
+        var (draft, screenshot) = content;
         if (await store.GetAsync(draft.ReportId, context.RequestAborted) is not null)
             return TypedResults.Ok(new { id = draft.ReportId });
 
-        var pageUrl = BugReportRedactor.RedactText(draft.Url);
-        var report = BugReportRedactor.Redact(new BugReport
-        {
-            ReportId = draft.ReportId,
-            CreatedAt = time.GetUtcNow(),
-            AppName = serverState.AppName,
-            AppVersion = serverState.AppVersion,
-            Environment = serverState.Environment,
-            User = BugReportServerState.UserOf(context.User),
-            Page = new BugReportPage(draft.Url, draft.Title),
-            Description = draft.Description,
-            VoiceTranscript = draft.VoiceTranscript,
-            JsState = draft.JsState,
-            DotnetState = await serverState.CollectAsync(context, draft.ReportId, pageUrl, draft.JsState),
-        });
+        var report = await AssembleAsync(context, draft);
         var forwarding = new BugReportForwarding
         {
             State = forwarder.IsConfigured ? BugReportForwardState.Pending : BugReportForwardState.NotConfigured,
@@ -107,6 +113,26 @@ internal sealed class BugReportSubmission(
             return TypedResults.Ok(new { id = draft.ReportId });
         forwarder.Notify();
         return TypedResults.Created((string?)null, new { id = draft.ReportId });
+    }
+
+    /// <summary>The whole report, redacted: the browser's part and what the server adds.</summary>
+    private async Task<BugReport> AssembleAsync(HttpContext context, Draft draft)
+    {
+        var pageUrl = BugReportRedactor.RedactText(draft.Url);
+        return BugReportRedactor.Redact(new BugReport
+        {
+            ReportId = draft.ReportId,
+            CreatedAt = time.GetUtcNow(),
+            AppName = serverState.AppName,
+            AppVersion = serverState.AppVersion,
+            Environment = serverState.Environment,
+            User = BugReportServerState.UserOf(context.User),
+            Page = new BugReportPage(draft.Url, draft.Title),
+            Description = draft.Description,
+            VoiceTranscript = draft.VoiceTranscript,
+            JsState = draft.JsState,
+            DotnetState = await serverState.CollectAsync(context, draft.ReportId, pageUrl, draft.JsState),
+        });
     }
 
     /// <summary>The answer to a signed-in request refused before its body is read, or null: 400 without the marker
@@ -173,6 +199,18 @@ internal sealed class BugReportSubmission(
     private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     private static string Cut(string text, int max) => text.Length <= max ? text : text[..max];
+
+    private static Reading<T> Refused<T>(IResult refusal) where T : class => new(null, refusal);
+
+    /// <summary>What reading a part of the request gave: its value, or the answer that refuses it.</summary>
+    private readonly record struct Reading<T>(T? Value, IResult? Refusal) where T : class
+    {
+        [MemberNotNullWhen(true, nameof(Refusal))]
+        [MemberNotNullWhen(false, nameof(Value))]
+        public bool IsRefused => Refusal is not null;
+    }
+
+    private sealed record Content(Draft Draft, byte[]? Screenshot);
 
     /// <summary>The browser's part of a report.</summary>
     internal sealed record Draft(Guid ReportId, string Description, string? VoiceTranscript, string Url, string Title, JsonObject JsState);

@@ -9,7 +9,7 @@ namespace LyraEuropa.Diagnostics.Logs;
 public interface ILogFileExport
 {
     /// <summary>Saves or offers <paramref name="content"/> under <paramref name="fileName"/>.</summary>
-    /// <param name="fileName">The suggested file name, without a folder (<c>app-20261112.json</c>, <c>logs.csv</c>).</param>
+    /// <param name="fileName">The suggested file name, without a folder (<c>app-20261112.json</c>, <c>shop-logs-2026-01-31-1405.csv</c>).</param>
     /// <param name="contentType">The media type of the content (<c>text/csv</c>, <c>application/json</c>).</param>
     /// <param name="content">The file's content, read from its current position; the caller disposes it.</param>
     /// <param name="cancellationToken">Ends the export.</param>

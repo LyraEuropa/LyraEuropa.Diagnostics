@@ -23,8 +23,6 @@ public sealed record RecentLogEntry(DateTimeOffset Timestamp, LogLevel Level, st
 /// </summary>
 public sealed class BugReportLogRing : ILoggerProvider
 {
-    private const int MaxMessage = 2000;
-    private const int MaxException = 8000;
     private readonly Lock _gate = new();
     private readonly RecentLogEntry?[] _entries;
     private readonly TimeProvider _time;
@@ -71,7 +69,7 @@ public sealed class BugReportLogRing : ILoggerProvider
     }
 
     /// <inheritdoc />
-    public ILogger CreateLogger(string categoryName) => new RingLogger(this, categoryName);
+    public ILogger CreateLogger(string categoryName) => new RingLogger(Add, _time, categoryName);
 
     /// <inheritdoc />
     public void Dispose()
@@ -79,10 +77,11 @@ public sealed class BugReportLogRing : ILoggerProvider
         // Nothing to release: the ring is plain memory.
     }
 
-    private static string Cut(string text, int max) => text.Length <= max ? text : text[..max] + "…";
-
-    private sealed class RingLogger(BugReportLogRing ring, string category) : ILogger
+    private sealed class RingLogger(Action<RecentLogEntry> add, TimeProvider time, string category) : ILogger
     {
+        private const int MaxMessage = 2000;
+        private const int MaxException = 8000;
+
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning && logLevel != LogLevel.None;
@@ -95,7 +94,9 @@ public sealed class BugReportLogRing : ILoggerProvider
             var message = BugReportRedactor.RedactText(Cut(formatter(state, exception) ?? "", MaxMessage));
             var error = exception is null ? null : BugReportRedactor.RedactText(Cut(exception.ToString(), MaxException));
             var trace = Activity.Current is { } activity && activity.TraceId != default ? activity.TraceId.ToHexString() : null;
-            ring.Add(new RecentLogEntry(ring._time.GetUtcNow(), logLevel, category, message, error, trace));
+            add(new RecentLogEntry(time.GetUtcNow(), logLevel, category, message, error, trace));
         }
+
+        private static string Cut(string text, int max) => text.Length <= max ? text : text[..max] + "…";
     }
 }

@@ -5,6 +5,12 @@ namespace LyraEuropa.Diagnostics;
 /// is tested without a listener or a clock.</summary>
 internal static class RequestPerformanceReport
 {
+    /// <summary>Calls below which the nearest-rank 95th percentile is the maximum itself (ceil(0.95 n) = n).</summary>
+    public const int P95DistinctFromMaxCalls = 20;
+
+    /// <summary>Calls below which the nearest-rank 99th percentile is the maximum itself (ceil(0.99 n) = n).</summary>
+    public const int P99DistinctFromMaxCalls = 100;
+
     /// <summary>
     /// Builds the summary. <paramref name="samples"/> is the caller's own copy and is sorted in place, by
     /// route, method, then duration: each route is a contiguous, ordered run, so its percentiles are read

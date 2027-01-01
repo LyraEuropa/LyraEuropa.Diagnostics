@@ -18,7 +18,8 @@ public static class PerformanceCollectorServiceCollectionExtensions
     /// or shown by the <see cref="LyraEuropa.Diagnostics.Components.LyraPerformanceView"/> component, which also
     /// needs <c>AddLocalization()</c>. The ASP.NET Core package's <c>AddLyraPerformance</c> adds its page on top of
     /// this call. Safe to call more than once: the recorder is registered once and every
-    /// <paramref name="configure"/> is applied.
+    /// <paramref name="configure"/> is applied. In an ASP.NET Core host, prefer <c>AddLyraPerformance</c>: it also leaves
+    /// out the streams of server-sent events and the waits of a SignalR hub, which this call alone cannot recognize.
     /// </summary>
     /// <param name="services">The host's services.</param>
     /// <param name="configure">Optional: the window, the counts kept, the routes measured and the host's own
@@ -41,7 +42,8 @@ public static class PerformanceCollectorServiceCollectionExtensions
         services.AddSingleton(provider => new RequestPerformanceRecorder(
             provider.GetRequiredService<IOptions<PerformanceOptions>>(),
             provider.GetService<TimeProvider>() ?? TimeProvider.System,
-            provider.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>()));
+            provider.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>(),
+            provider.GetService<ILongLivedRequests>()));
         services.AddHostedService(provider => provider.GetRequiredService<RequestPerformanceRecorder>());
         return services;
     }

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using LyraEuropa.Diagnostics.Components;
 
 namespace LyraEuropa.Diagnostics.Api;
 
@@ -37,16 +35,23 @@ internal sealed record PerformanceApiSummary(
 internal sealed record PerformanceApiRevision(string Version);
 
 /// <summary>The requests of the performance API, over <see cref="RequestPerformanceRecorder"/>.</summary>
-internal static class PerformanceApiHandlers
+internal static class PerformanceApi
 {
-    public static Task<IResult> Summary(HttpContext context)
+    /// <summary>The routes of the performance API.</summary>
+    public static readonly IReadOnlyList<ApiRoute> Routes =
+    [
+        new("GET", "/", Summary),
+        new("GET", "/capabilities", Capabilities),
+        new("GET", "/version", Version),
+    ];
+
+    public static Task<ApiAnswer> Summary(ApiRequest request)
     {
-        var recorder = Recorder(context);
-        var time = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+        var recorder = Recorder(request);
         // Read before the figures: a call recorded while they are read gives a new value at the next poll.
         var version = recorder.Revision;
         var summary = recorder.Summarize();
-        return Task.FromResult(ApiAnswers.Ok(new PerformanceApiSummary(
+        return Task.FromResult(ApiAnswer.Ok(new PerformanceApiSummary(
             summary.WindowStart,
             summary.Slowest.Select(PerformanceApiCall.Of).ToList(),
             summary.Since,
@@ -54,20 +59,20 @@ internal static class PerformanceApiHandlers
             summary.Truncated,
             summary.Routes.Select(PerformanceApiRoute.Of).ToList(),
             version,
-            time.GetUtcNow())));
+            request.Now)));
     }
 
-    public static Task<IResult> Capabilities(HttpContext context)
+    public static Task<ApiAnswer> Capabilities(ApiRequest request)
     {
-        var options = context.RequestServices.GetRequiredService<IOptions<PerformanceOptions>>().Value;
-        return Task.FromResult(ApiAnswers.Ok(new PerformanceApiCapabilities(
+        var options = request.Services.GetRequiredService<IOptions<PerformanceOptions>>().Value;
+        return Task.FromResult(ApiAnswer.Ok(new PerformanceApiCapabilities(
             Changes: true, options.Window.TotalSeconds, options.SlowestCount,
-            LyraPerformanceView.P95DistinctFromMaxCalls, LyraPerformanceView.P99DistinctFromMaxCalls)));
+            RequestPerformanceReport.P95DistinctFromMaxCalls, RequestPerformanceReport.P99DistinctFromMaxCalls)));
     }
 
-    public static Task<IResult> Version(HttpContext context) =>
-        Task.FromResult(ApiAnswers.Ok(new PerformanceApiRevision(Recorder(context).Revision)));
+    public static Task<ApiAnswer> Version(ApiRequest request) =>
+        Task.FromResult(ApiAnswer.Ok(new PerformanceApiRevision(Recorder(request).Revision)));
 
-    private static RequestPerformanceRecorder Recorder(HttpContext context) =>
-        context.RequestServices.GetRequiredService<RequestPerformanceRecorder>();
+    private static RequestPerformanceRecorder Recorder(ApiRequest request) =>
+        request.Services.GetRequiredService<RequestPerformanceRecorder>();
 }

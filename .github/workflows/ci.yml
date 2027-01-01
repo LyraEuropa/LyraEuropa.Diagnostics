@@ -43,9 +43,10 @@ jobs:
       - name: Build
         run: dotnet build LyraEuropa.Diagnostics.slnx --configuration Release --no-restore
       - name: Browser scripts (Node.js)
-        # The browser scripts as they ship (Node.js of the runner image, no dependency): what the remote assistance
-        # page serializer masks, the shared redaction cases and timed large texts, and the bug report client against a
-        # local HTTP server. The same script ylaunch.ps1 runs.
+        # The browser scripts as they ship (Node.js and Chrome of the runner image, no dependency): what the remote
+        # assistance page serializer masks, its banner, stop and failures against a local HTTP server, in a stand-in of a
+        # page and in Chrome, the shared redaction cases and timed large texts, and the bug report client against a local
+        # HTTP server. Last, the sample application over HTTP/2 and a slow link, watched in Chrome.
         shell: pwsh
         run: ./scripts/browser-tests.ps1
       - name: Tests and coverage (net10.0)
@@ -95,7 +96,7 @@ jobs:
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $expectations = @(
-            @{ Id = 'LyraEuropa.Diagnostics.Core'; Satellite = $true; Frameworks = @(); Scripts = @('staticwebassets/lyra-bug-report.js', 'staticwebassets/lyra-bug-report-mask.js', 'staticwebassets/lib/modern-screenshot/modern-screenshot.mjs'); Notices = @('staticwebassets/lib/modern-screenshot/LICENSE'); Dependencies = '^Microsoft\.(AspNetCore\.Components\.Web|Extensions\.[A-Za-z.]+)$' },
+            @{ Id = 'LyraEuropa.Diagnostics.Core'; Satellite = $true; Frameworks = @(); Scripts = @('staticwebassets/lyra-bug-report.js', 'staticwebassets/lyra-bug-report-mask.js', 'staticwebassets/lyra-bug-report-inert.js', 'staticwebassets/lib/modern-screenshot/modern-screenshot.mjs'); Notices = @('staticwebassets/lib/modern-screenshot/LICENSE'); Dependencies = '^Microsoft\.(AspNetCore\.Components\.Web|Extensions\.[A-Za-z.]+)$' },
             @{ Id = 'LyraEuropa.Diagnostics'; Satellite = $false; Frameworks = @('Microsoft.AspNetCore.App'); Scripts = @(); Notices = @(); Dependencies = '^LyraEuropa\.Diagnostics\.Core$' }
           )
           foreach ($expected in $expectations) {

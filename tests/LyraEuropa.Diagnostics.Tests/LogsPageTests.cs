@@ -95,7 +95,7 @@ public sealed class LogsPageTests : IDisposable
         var page = _context.Render<LogsPage>();
 
         var cells = page.Find("tbody tr").QuerySelectorAll("td").Select(td => td.TextContent.Trim()).ToArray();
-        Assert.Equal(["08/11/2026 12:00:00,000", "Information", "", "Started", "", "Voir | Exclure…"], cells.Select(c => System.Text.RegularExpressions.Regex.Replace(c, @"\s+", " ")));
+        Assert.Equal(["08/11/2026 12:00:00,000 UTC", "Information", "", "Started", "", "Voir | Exclure…"], cells.Select(c => System.Text.RegularExpressions.Regex.Replace(c, @"\s+", " ")));
         Assert.Equal(["Date", "Niveau", "Fichier"], page.FindAll("details dt").Select(dt => dt.TextContent));
         Assert.Equal("app.json", page.Find("details dd code").TextContent);
         Assert.Empty(page.FindAll("details h3 + table"));

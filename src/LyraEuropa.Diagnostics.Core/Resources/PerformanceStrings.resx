@@ -16,7 +16,8 @@
   <data name="Method" xml:space="preserve"><value>Méthode</value></data>
   <data name="Route" xml:space="preserve"><value>Route</value></data>
   <data name="Status" xml:space="preserve"><value>Statut</value></data>
-  <data name="Date" xml:space="preserve"><value>Date (UTC)</value></data>
+  <data name="Date" xml:space="preserve"><value>Date</value></data>
+  <data name="Utc" xml:space="preserve"><value>UTC</value></data>
   <data name="Calls" xml:space="preserve"><value>Appels</value></data>
   <data name="P50" xml:space="preserve"><value>Médiane</value></data>
   <data name="P95" xml:space="preserve"><value>95e centile</value></data>

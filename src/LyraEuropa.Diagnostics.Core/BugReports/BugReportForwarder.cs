@@ -30,7 +30,7 @@ namespace LyraEuropa.Diagnostics.BugReports;
 public sealed class BugReportForwarder : BackgroundService
 {
     /// <summary>The path appended to the collector's base address.</summary>
-    public const string CollectorPath = "api/bug-reports";
+    public const string CollectorPath = BugReportCollectorOptions.EndpointPath;
 
     /// <summary>The header carrying the application's key.</summary>
     public const string KeyHeader = "X-Bug-Report-Key";

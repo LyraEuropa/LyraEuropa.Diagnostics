@@ -88,15 +88,19 @@ public sealed record LogSearch
     /// <summary>The caller's own exclusions: an entry one of them matches is in neither tab nor count. Empty by default.</summary>
     public IReadOnlyList<LogExclusion> Exclusions { get; init; } = [];
 
+    /// <summary>The column filters of a grid, all of which an entry must pass. Empty by default; one its column cannot
+    /// apply fails the search with an <see cref="ArgumentException"/>.</summary>
+    public IReadOnlyList<LogColumnFilter> Filters { get; init; } = [];
+
     /// <summary>What the entries are ordered by; the timestamp by default.</summary>
     public LogSortField SortBy { get; init; } = LogSortField.Timestamp;
 
     /// <summary>True (the default) for the largest first: the newest instant, the most severe level, the category
-    /// from Z to A. Entries of the same level or category are always newest first.</summary>
+    /// from Z to A. Entries of the same level, category, message or correlation id are always newest first.</summary>
     public bool Descending { get; init; } = true;
 
     /// <summary>Whether <paramref name="entry"/> passes the level, date and text filters and no exclusion matches it
-    /// (not the file nor the tab).</summary>
+    /// (not the file, the tab nor the column filters).</summary>
     internal bool Accepts(LogEntry entry) =>
         (MinLevel is not { } level || entry.Level >= level)
         && (From is not { } from || entry.Timestamp >= from)
@@ -121,6 +125,12 @@ public enum LogSortField
 
     /// <summary>The category, case ignored; an entry without one sorts as empty.</summary>
     Category,
+
+    /// <summary>The rendered message, case ignored.</summary>
+    Message,
+
+    /// <summary>The correlation id, case ignored; an entry without one sorts as empty.</summary>
+    CorrelationId,
 }
 
 /// <summary>What <see cref="ILogJournal.SearchAsync"/> found, and what it had to leave out.</summary>

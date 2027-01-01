@@ -23,7 +23,7 @@ public sealed class BugReportRedactionTimingTests(ITestOutputHelper output)
     }
 
     private static JsonArray LargeTextShapes() =>
-        JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "redaction-large-texts.json")))!.AsArray();
+        RedactionSamples.Read("redaction-large-texts.json");
 
     private static (string Text, string[] Secrets) LargeText(string name, int? length = null)
     {

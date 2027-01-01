@@ -315,11 +315,11 @@ public sealed class LogRulesAndFiltersTests : IDisposable
 
         using var output = new MemoryStream();
         await LogsCsv.WriteAsync([new LogRow(Entry("=HYPERLINK(\"x\")") with { File = "a.json", Line = 3 }, new LogRule(1, "HYPER", null, true)),
-            new LogRow(Entry("plain"), null)], output, TestContext.Current.CancellationToken);
+            new LogRow(Entry("plain"), null)], output, TimeZoneInfo.Utc, TestContext.Current.CancellationToken);
         Assert.True(output.CanWrite); // the response body stays the host's to close
         var csv = Encoding.UTF8.GetString(output.ToArray());
         Assert.Equal(
-            "\uFEFF\"Timestamp\",\"Level\",\"Category\",\"Message\",\"CorrelationId\",\"Exception\",\"File\",\"Line\",\"Rule\"\r\n"
+            "\uFEFF\"Date\",\"Level\",\"Category\",\"Message\",\"CorrelationId\",\"Exception\",\"File\",\"Line\",\"Rule\"\r\n"
             + "\"2026-11-08T12:00:00.0000000+00:00\",\"Information\",\"\",\"'=HYPERLINK(\"\"x\"\")\",\"\",\"\",\"a.json\",\"3\",\"HYPER\"\r\n"
             + "\"2026-11-08T12:00:00.0000000+00:00\",\"Information\",\"\",\"plain\",\"\",\"\",\"\",\"\",\"\"\r\n", csv);
     }

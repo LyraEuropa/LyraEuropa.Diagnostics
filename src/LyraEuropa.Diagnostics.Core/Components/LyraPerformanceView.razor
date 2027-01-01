@@ -36,7 +36,7 @@ else
                         <td>@MethodText(call.IsOperation, call.Method)</td>
                         <td><code>@call.Route</code></td>
                         <td>@StatusText(call)</td>
-                        <td><time datetime="@call.At.ToString("O", CultureInfo.InvariantCulture)">@PerformanceFormat.Utc(call.At)</time></td>
+                        <td><time datetime="@call.At.ToString("O", CultureInfo.InvariantCulture)">@PerformanceFormat.Utc(call.At) @L["Utc"]</time></td>
                     </tr>
                 }
             </tbody>
@@ -73,7 +73,7 @@ else
                         <td><code>@route.Route</code></td>
                         <td>@route.Count.ToString("N0", CultureInfo.CurrentCulture)</td>
                         <td>@PerformanceFormat.Milliseconds(route.P50Ms)</td>
-                        @if (route.Count < P95DistinctFromMaxCalls)
+                        @if (route.Count < RequestPerformanceReport.P95DistinctFromMaxCalls)
                         {
                             <td><small>@PerformanceFormat.Milliseconds(route.P95Ms)</small></td>
                         }
@@ -81,7 +81,7 @@ else
                         {
                             <td>@PerformanceFormat.Milliseconds(route.P95Ms)</td>
                         }
-                        @if (route.Count < P99DistinctFromMaxCalls)
+                        @if (route.Count < RequestPerformanceReport.P99DistinctFromMaxCalls)
                         {
                             <td><small>@PerformanceFormat.Milliseconds(route.P99Ms)</small></td>
                         }

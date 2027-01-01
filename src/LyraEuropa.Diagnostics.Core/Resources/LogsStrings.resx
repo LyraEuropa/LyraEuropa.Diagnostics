@@ -117,6 +117,7 @@
   <data name="InvalidDate" xml:space="preserve"><value>La date saisie n&apos;est pas valide (année-mois-jour heure:minute, en UTC).</value></data>
   <data name="ServiceFailed" xml:space="preserve"><value>L&apos;opération a échoué : {0}</value></data>
   <data name="FileGone" xml:space="preserve"><value>Le fichier {0} n&apos;existe plus.</value></data>
+  <data name="ExportName" xml:space="preserve"><value>journaux</value></data>
   <data name="Exported" xml:space="preserve"><value>Fichier transmis : {0}.</value></data>
   <data name="FollowingLive" xml:space="preserve"><value>Suivi en direct : la liste se met à jour dès que les fichiers changent.</value></data>
   <data name="Loading" xml:space="preserve"><value>Lecture des fichiers en cours…</value></data>

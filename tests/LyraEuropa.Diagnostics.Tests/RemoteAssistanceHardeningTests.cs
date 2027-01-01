@@ -69,7 +69,7 @@ public sealed class RemoteAssistanceHardeningTests
         var clock = new ManualClock(new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.Zero));
         await using var host = await AssistanceHost.StartAsync(
             services: services => services.AddSingleton<TimeProvider>(clock),
-            settings: new Dictionary<string, string> { [$"{Settings}:MaxSnapshotsPerMinute"] = "10" });
+            settings: new Dictionary<string, string> { [$"{Settings}:MaxSnapshotsPerMinute"] = "10", [$"{Settings}:UserAbsenceTimeout"] = "00:05:00" });
         using var alice = host.Client("alice");
         var issued = await alice.IssueAsync();
         Assert.Equal(HttpStatusCode.OK, (await host.Client("root", roles: RemoteAssistanceDefaults.AdminRole).RedeemAsync(issued.Code)).StatusCode);

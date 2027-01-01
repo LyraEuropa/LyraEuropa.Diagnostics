@@ -1,0 +1,327 @@
+{
+  "everything": [
+    {
+      "request": "GET capabilities",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"rules\":true,\"purge\":true,\"download\":true,\"changes\":true,\"source\":\"logs/*.clef\",\"tabs\":[\"journal\",\"excluded\"],\"levels\":[\"Verbose\",\"Debug\",\"Information\",\"Warning\",\"Error\",\"Fatal\"],\"sortFields\":[\"timestamp\",\"level\",\"category\",\"message\",\"correlationId\"],\"filters\":[{\"field\":\"timestamp\",\"operators\":[\"equals\",\"notEquals\",\"greaterThan\",\"greaterThanOrEqual\",\"lessThan\",\"lessThanOrEqual\"]},{\"field\":\"level\",\"operators\":[\"equals\",\"notEquals\",\"in\",\"notIn\",\"greaterThan\",\"greaterThanOrEqual\",\"lessThan\",\"lessThanOrEqual\"]},{\"field\":\"category\",\"operators\":[\"contains\",\"doesNotContain\",\"equals\",\"notEquals\",\"startsWith\",\"endsWith\",\"isNull\",\"isNotNull\",\"isEmpty\",\"isNotEmpty\",\"in\",\"notIn\"]},{\"field\":\"message\",\"operators\":[\"contains\",\"doesNotContain\",\"equals\",\"notEquals\",\"startsWith\",\"endsWith\",\"isNull\",\"isNotNull\",\"isEmpty\",\"isNotEmpty\",\"in\",\"notIn\"]},{\"field\":\"correlationId\",\"operators\":[\"contains\",\"doesNotContain\",\"equals\",\"notEquals\",\"startsWith\",\"endsWith\",\"isNull\",\"isNotNull\",\"isEmpty\",\"isNotEmpty\",\"in\",\"notIn\"]},{\"field\":\"exception\",\"operators\":[\"contains\",\"doesNotContain\",\"equals\",\"notEquals\",\"startsWith\",\"endsWith\",\"isNull\",\"isNotNull\",\"isEmpty\",\"isNotEmpty\",\"in\",\"notIn\"]}],\"pageSize\":50,\"maxPageSize\":200,\"maxTextLength\":200,\"maxRuleLength\":1000,\"maxFilters\":20,\"maxPeriodDays\":36500,\"retentionDays\":21,\"followSeconds\":5,\"ruleEditing\":true,\"categoryMatches\":[\"exact\",\"contains\"]}"
+    },
+    {
+      "request": "GET files",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "[{\"name\":\"shop-20260131.clef\",\"sizeBytes\":628,\"lastModified\":\"2026-12-22T21:23:10.0248923+00:00\"},{\"name\":\"shop-20250101.clef\",\"sizeBytes\":88,\"lastModified\":\"2025-01-01T09:00:00+00:00\"}]"
+    },
+    {
+      "request": "GET entries?tab=journal&from=2025-01-01T00%3A00%3A00.0000000Z&sortBy=timestamp&descending=true&page=1&pageSize=50",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"tab\":\"journal\",\"entries\":[{\"timestamp\":\"2026-01-31T10:05:00+00:00\",\"level\":\"Fatal\",\"message\":\"The disk is full\",\"template\":\"The disk is full\",\"category\":\"Shop.Host\",\"exception\":null,\"correlationId\":null,\"request\":null,\"properties\":[],\"file\":\"shop-20260131.clef\",\"line\":6,\"sequence\":532,\"excludedBy\":null},{\"timestamp\":\"2026-01-31T10:04:00+00:00\",\"level\":\"Error\",\"message\":\"Order 12\\u002B3 failed\",\"template\":\"Order {Id} failed\",\"category\":\"Shop.Orders\",\"exception\":\"System.InvalidOperationException: no stock\\n   at Shop.Orders.Place()\",\"correlationId\":\"corr-1\",\"request\":null,\"properties\":[{\"name\":\"Id\",\"value\":\"12\\u002B3\"}],\"file\":\"shop-20260131.clef\",\"line\":5,\"sequence\":294,\"excludedBy\":null},{\"timestamp\":\"2026-01-31T10:03:00+00:00\",\"level\":\"Warning\",\"message\":\"Slow answer\",\"template\":\"Slow answer\",\"category\":\"Shop.Host\",\"exception\":null,\"correlationId\":null,\"request\":null,\"properties\":[],\"file\":\"shop-20260131.clef\",\"line\":4,\"sequence\":201,\"excludedBy\":null},{\"timestamp\":\"2026-01-31T10:02:00+00:00\",\"level\":\"Information\",\"message\":\"Order 11 received\",\"template\":\"Order {Id} received\",\"category\":\"Shop.Orders\",\"exception\":null,\"correlationId\":null,\"request\":null,\"properties\":[{\"name\":\"Id\",\"value\":\"11\"}],\"file\":\"shop-20260131.clef\",\"line\":2,\"sequence\":91,\"excludedBy\":null},{\"timestamp\":\"2026-01-31T10:01:00+00:00\",\"level\":\"Verbose\",\"message\":\"Heartbeat\",\"template\":\"Heartbeat\",\"category\":\"Shop.Host\",\"exception\":null,\"correlationId\":null,\"request\":null,\"properties\":[],\"file\":\"shop-20260131.clef\",\"line\":1,\"sequence\":0,\"excludedBy\":null},{\"timestamp\":\"2025-01-01T09:00:00+00:00\",\"level\":\"Debug\",\"message\":\"Old line\",\"template\":\"Old line\",\"category\":\"Shop.Host\",\"exception\":null,\"correlationId\":null,\"request\":null,\"properties\":[],\"file\":\"shop-20250101.clef\",\"line\":1,\"sequence\":0,\"excludedBy\":null}],\"journalCount\":6,\"excludedCount\":0,\"totalCount\":6,\"page\":1,\"pageSize\":50,\"pageCount\":1,\"files\":[\"shop-20260131.clef\",\"shop-20250101.clef\"],\"ruleCount\":0,\"truncated\":false,\"rulesError\":null,\"issues\":[{\"file\":\"shop-20260131.clef\",\"failed\":false,\"unreadableCount\":1,\"lines\":[3]}],\"from\":\"2025-01-01T00:00:00+00:00\",\"to\":null,\"followSeconds\":5,\"version\":\"baf52ea0.0.504911232000000000\",\"readAt\":\"2026-12-22T21:23:10.3201577+00:00\"}"
+    },
+    {
+      "request": "GET version",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"version\":\"baf52ea0.0.504911232000000000\"}"
+    },
+    {
+      "request": "GET entries?tab=journal&file=shop-20260131.clef&level=Error&from=2025-01-01T00%3A00%3A00.0000000Z&to=2027-01-01T00%3A00%3A00.0000000Z&text=12%2B3&sortBy=correlationId&descending=true&page=1&pageSize=10",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"tab\":\"journal\",\"entries\":[{\"timestamp\":\"2026-01-31T10:04:00+00:00\",\"level\":\"Error\",\"message\":\"Order 12\\u002B3 failed\",\"template\":\"Order {Id} failed\",\"category\":\"Shop.Orders\",\"exception\":\"System.InvalidOperationException: no stock\\n   at Shop.Orders.Place()\",\"correlationId\":\"corr-1\",\"request\":null,\"properties\":[{\"name\":\"Id\",\"value\":\"12\\u002B3\"}],\"file\":\"shop-20260131.clef\",\"line\":5,\"sequence\":294,\"excludedBy\":null}],\"journalCount\":1,\"excludedCount\":0,\"totalCount\":1,\"page\":1,\"pageSize\":10,\"pageCount\":1,\"files\":[\"shop-20260131.clef\",\"shop-20250101.clef\"],\"ruleCount\":0,\"truncated\":false,\"rulesError\":null,\"issues\":[{\"file\":\"shop-20260131.clef\",\"failed\":false,\"unreadableCount\":1,\"lines\":[3]}],\"from\":\"2025-01-01T00:00:00+00:00\",\"to\":\"2027-01-01T00:00:00+00:00\",\"followSeconds\":5,\"version\":\"baf52ea0.0.504911232000000000\",\"readAt\":\"2026-12-22T21:23:10.377348+00:00\"}"
+    },
+    {
+      "request": "GET entries?tab=journal&from=2025-01-01T00%3A00%3A00.0000000Z&sortBy=timestamp&descending=true&page=1&pageSize=50&filters%5B0%5D.field=level&filters%5B0%5D.operator=in&filters%5B0%5D.value=Verbose%1FFatal%1FError&filters%5B1%5D.field=message&filters%5B1%5D.operator=startsWith&filters%5B1%5D.value=Order&filters%5B1%5D.secondOperator=contains&filters%5B1%5D.secondValue=disk&filters%5B1%5D.logic=or&filters%5B2%5D.field=timestamp&filters%5B2%5D.operator=greaterThanOrEqual&filters%5B2%5D.value=2026-01-31T00%3A00%3A00Z&filters%5B2%5D.secondOperator=lessThan&filters%5B2%5D.secondValue=2026-02-01T00%3A00%3A00Z&filters%5B2%5D.logic=and&filters%5B3%5D.field=category&filters%5B3%5D.operator=isNotEmpty",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"tab\":\"journal\",\"entries\":[{\"timestamp\":\"2026-01-31T10:05:00+00:00\",\"level\":\"Fatal\",\"message\":\"The disk is full\",\"template\":\"The disk is full\",\"category\":\"Shop.Host\",\"exception\":null,\"correlationId\":null,\"request\":null,\"properties\":[],\"file\":\"shop-20260131.clef\",\"line\":6,\"sequence\":532,\"excludedBy\":null},{\"timestamp\":\"2026-01-31T10:04:00+00:00\",\"level\":\"Error\",\"message\":\"Order 12\\u002B3 failed\",\"template\":\"Order {Id} failed\",\"category\":\"Shop.Orders\",\"exception\":\"System.InvalidOperationException: no stock\\n   at Shop.Orders.Place()\",\"correlationId\":\"corr-1\",\"request\":null,\"properties\":[{\"name\":\"Id\",\"value\":\"12\\u002B3\"}],\"file\":\"shop-20260131.clef\",\"line\":5,\"sequence\":294,\"excludedBy\":null}],\"journalCount\":2,\"excludedCount\":0,\"totalCount\":2,\"page\":1,\"pageSize\":50,\"pageCount\":1,\"files\":[\"shop-20260131.clef\",\"shop-20250101.clef\"],\"ruleCount\":0,\"truncated\":false,\"rulesError\":null,\"issues\":[{\"file\":\"shop-20260131.clef\",\"failed\":false,\"unreadableCount\":1,\"lines\":[3]}],\"from\":\"2025-01-01T00:00:00+00:00\",\"to\":null,\"followSeconds\":5,\"version\":\"baf52ea0.0.504911232000000000\",\"readAt\":\"2026-12-22T21:23:10.3838097+00:00\"}"
+    },
+    {
+      "request": "GET rules?pattern=order&category=Orders&categoryMatch=contains",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"rules\":[],\"error\":null,\"truncated\":false,\"previewCount\":2}"
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":\"RequestVerificationToken\",\"token\":\"not-kept\"}"
+    },
+    {
+      "request": "POST rules {\"pattern\":\"order\",\"category\":\"Orders\",\"categoryMatch\":\"contains\",\"enabled\":true}",
+      "antiforgery": true,
+      "status": 201,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"id\":1,\"pattern\":\"order\",\"category\":\"Orders\",\"categoryMatch\":\"contains\",\"enabled\":true}"
+    },
+    {
+      "request": "GET rules",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"rules\":[{\"id\":1,\"pattern\":\"order\",\"category\":\"Orders\",\"categoryMatch\":\"contains\",\"enabled\":true,\"matchCount\":2}],\"error\":null,\"truncated\":false,\"previewCount\":null}"
+    },
+    {
+      "request": "GET entries?tab=excluded&from=2025-01-01T00%3A00%3A00.0000000Z&sortBy=timestamp&descending=true&page=1&pageSize=50",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"tab\":\"excluded\",\"entries\":[{\"timestamp\":\"2026-01-31T10:04:00+00:00\",\"level\":\"Error\",\"message\":\"Order 12\\u002B3 failed\",\"template\":\"Order {Id} failed\",\"category\":\"Shop.Orders\",\"exception\":\"System.InvalidOperationException: no stock\\n   at Shop.Orders.Place()\",\"correlationId\":\"corr-1\",\"request\":null,\"properties\":[{\"name\":\"Id\",\"value\":\"12\\u002B3\"}],\"file\":\"shop-20260131.clef\",\"line\":5,\"sequence\":294,\"excludedBy\":{\"id\":1,\"pattern\":\"order\",\"category\":\"Orders\",\"categoryMatch\":\"contains\"}},{\"timestamp\":\"2026-01-31T10:02:00+00:00\",\"level\":\"Information\",\"message\":\"Order 11 received\",\"template\":\"Order {Id} received\",\"category\":\"Shop.Orders\",\"exception\":null,\"correlationId\":null,\"request\":null,\"properties\":[{\"name\":\"Id\",\"value\":\"11\"}],\"file\":\"shop-20260131.clef\",\"line\":2,\"sequence\":91,\"excludedBy\":{\"id\":1,\"pattern\":\"order\",\"category\":\"Orders\",\"categoryMatch\":\"contains\"}}],\"journalCount\":4,\"excludedCount\":2,\"totalCount\":2,\"page\":1,\"pageSize\":50,\"pageCount\":1,\"files\":[\"shop-20260131.clef\",\"shop-20250101.clef\"],\"ruleCount\":1,\"truncated\":false,\"rulesError\":null,\"issues\":[{\"file\":\"shop-20260131.clef\",\"failed\":false,\"unreadableCount\":1,\"lines\":[3]}],\"from\":\"2025-01-01T00:00:00+00:00\",\"to\":null,\"followSeconds\":5,\"version\":\"baf52ea0.1.639335713904213613\",\"readAt\":\"2026-12-22T21:23:10.4348739+00:00\"}"
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":\"RequestVerificationToken\",\"token\":\"not-kept\"}"
+    },
+    {
+      "request": "PUT rules/1/enabled {\"enabled\":false}",
+      "antiforgery": true,
+      "status": 204,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET rules",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"rules\":[{\"id\":1,\"pattern\":\"order\",\"category\":\"Orders\",\"categoryMatch\":\"contains\",\"enabled\":false,\"matchCount\":0}],\"error\":null,\"truncated\":false,\"previewCount\":null}"
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":\"RequestVerificationToken\",\"token\":\"not-kept\"}"
+    },
+    {
+      "request": "POST rules {\"pattern\":\"other\",\"category\":null,\"categoryMatch\":null,\"enabled\":true}",
+      "antiforgery": true,
+      "status": 201,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"id\":2,\"pattern\":\"other\",\"category\":null,\"categoryMatch\":\"exact\",\"enabled\":true}"
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":\"RequestVerificationToken\",\"token\":\"not-kept\"}"
+    },
+    {
+      "request": "PUT rules/1 {\"pattern\":\"disk\",\"category\":\"Shop.Host\",\"categoryMatch\":\"exact\",\"enabled\":true}",
+      "antiforgery": true,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"id\":1,\"pattern\":\"disk\",\"category\":\"Shop.Host\",\"categoryMatch\":\"exact\",\"enabled\":true}"
+    },
+    {
+      "request": "GET rules?pattern=disk",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"rules\":[{\"id\":1,\"pattern\":\"disk\",\"category\":\"Shop.Host\",\"categoryMatch\":\"exact\",\"enabled\":true,\"matchCount\":1},{\"id\":2,\"pattern\":\"other\",\"category\":null,\"categoryMatch\":\"exact\",\"enabled\":true,\"matchCount\":0}],\"error\":null,\"truncated\":false,\"previewCount\":1}"
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":\"RequestVerificationToken\",\"token\":\"not-kept\"}"
+    },
+    {
+      "request": "DELETE rules/1",
+      "antiforgery": true,
+      "status": 204,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET rules",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"rules\":[{\"id\":2,\"pattern\":\"other\",\"category\":null,\"categoryMatch\":\"exact\",\"enabled\":true,\"matchCount\":0}],\"error\":null,\"truncated\":false,\"previewCount\":null}"
+    },
+    {
+      "request": "GET purge?days=30",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"days\":30,\"fileCount\":1,\"bytes\":88}"
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":\"RequestVerificationToken\",\"token\":\"not-kept\"}"
+    },
+    {
+      "request": "POST purge {\"days\":30,\"confirmed\":true}",
+      "antiforgery": true,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"days\":30,\"deleted\":1,\"failed\":0}"
+    },
+    {
+      "request": "GET files",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "[{\"name\":\"shop-20260131.clef\",\"sizeBytes\":628,\"lastModified\":\"2026-12-22T21:23:10.0248923+00:00\"}]"
+    },
+    {
+      "request": "GET download?file=shop-20260131.clef",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/octet-stream",
+      "body": "{\"@t\":\"2026-01-31T10:01:00Z\",\"@l\":\"Verbose\",\"@mt\":\"Heartbeat\",\"SourceContext\":\"Shop.Host\"}\n{\"@t\":\"2026-01-31T10:02:00Z\",\"@mt\":\"Order {Id} received\",\"Id\":\"11\",\"SourceContext\":\"Shop.Orders\"}\na torn line\n{\"@t\":\"2026-01-31T10:03:00Z\",\"@l\":\"Warning\",\"@mt\":\"Slow answer\",\"SourceContext\":\"Shop.Host\"}\n{\"@t\":\"2026-01-31T10:04:00Z\",\"@l\":\"Error\",\"@mt\":\"Order {Id} failed\",\"@m\":\"Order 12+3 failed\",\"@x\":\"System.InvalidOperationException: no stock\\n   at Shop.Orders.Place()\",\"Id\":\"12+3\",\"SourceContext\":\"Shop.Orders\",\"CorrelationId\":\"corr-1\"}\n{\"@t\":\"2026-01-31T10:05:00Z\",\"@l\":\"Fatal\",\"@mt\":\"The disk is full\",\"SourceContext\":\"Shop.Host\"}\n"
+    },
+    {
+      "request": "GET download?file=zz-none.clef",
+      "antiforgery": false,
+      "status": 404,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":\"RequestVerificationToken\",\"token\":\"not-kept\"}"
+    },
+    {
+      "request": "DELETE rules/99",
+      "antiforgery": true,
+      "status": 404,
+      "contentType": "application/problem+json",
+      "body": "{\"type\":\"https://tools.ietf.org/html/rfc9110#section-15.5.5\",\"title\":\"Not Found\",\"status\":404,\"detail\":\"No such rule.\",\"code\":\"rule\"}"
+    },
+    {
+      "request": "GET purge?days=0",
+      "antiforgery": false,
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\":\"https://tools.ietf.org/html/rfc9110#section-15.5.1\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"'days' is a whole number from 1 to 36500.\",\"code\":\"parameter\"}"
+    }
+  ],
+  "ownRules": [
+    {
+      "request": "GET capabilities",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"rules\":true,\"purge\":false,\"download\":false,\"changes\":true,\"source\":\"logs/*.clef\",\"tabs\":[\"journal\",\"excluded\"],\"levels\":[\"Verbose\",\"Debug\",\"Information\",\"Warning\",\"Error\",\"Fatal\"],\"sortFields\":[\"timestamp\",\"level\",\"category\",\"message\",\"correlationId\"],\"filters\":[{\"field\":\"timestamp\",\"operators\":[\"equals\",\"notEquals\",\"greaterThan\",\"greaterThanOrEqual\",\"lessThan\",\"lessThanOrEqual\"]},{\"field\":\"level\",\"operators\":[\"equals\",\"notEquals\",\"in\",\"notIn\",\"greaterThan\",\"greaterThanOrEqual\",\"lessThan\",\"lessThanOrEqual\"]},{\"field\":\"category\",\"operators\":[\"contains\",\"doesNotContain\",\"equals\",\"notEquals\",\"startsWith\",\"endsWith\",\"isNull\",\"isNotNull\",\"isEmpty\",\"isNotEmpty\",\"in\",\"notIn\"]},{\"field\":\"message\",\"operators\":[\"contains\",\"doesNotContain\",\"equals\",\"notEquals\",\"startsWith\",\"endsWith\",\"isNull\",\"isNotNull\",\"isEmpty\",\"isNotEmpty\",\"in\",\"notIn\"]},{\"field\":\"correlationId\",\"operators\":[\"contains\",\"doesNotContain\",\"equals\",\"notEquals\",\"startsWith\",\"endsWith\",\"isNull\",\"isNotNull\",\"isEmpty\",\"isNotEmpty\",\"in\",\"notIn\"]},{\"field\":\"exception\",\"operators\":[\"contains\",\"doesNotContain\",\"equals\",\"notEquals\",\"startsWith\",\"endsWith\",\"isNull\",\"isNotNull\",\"isEmpty\",\"isNotEmpty\",\"in\",\"notIn\"]}],\"pageSize\":50,\"maxPageSize\":200,\"maxTextLength\":200,\"maxRuleLength\":1000,\"maxFilters\":20,\"maxPeriodDays\":36500,\"retentionDays\":null,\"followSeconds\":5,\"ruleEditing\":false,\"categoryMatches\":[\"exact\"]}"
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":\"RequestVerificationToken\",\"token\":\"not-kept\"}"
+    },
+    {
+      "request": "POST rules {\"pattern\":\"disk\",\"category\":\"Shop.Host\",\"categoryMatch\":\"exact\",\"enabled\":true}",
+      "antiforgery": true,
+      "status": 204,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":\"RequestVerificationToken\",\"token\":\"not-kept\"}"
+    },
+    {
+      "request": "POST rules {\"pattern\":\"disk\",\"category\":\"Host\",\"categoryMatch\":\"contains\",\"enabled\":true}",
+      "antiforgery": true,
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\":\"https://tools.ietf.org/html/rfc9110#section-15.5.1\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"The rule store of this host only adds enabled rules with an exact category.\",\"code\":\"unsupported\"}"
+    },
+    {
+      "request": "GET rules",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"rules\":[{\"id\":1,\"pattern\":\"disk\",\"category\":\"Shop.Host\",\"categoryMatch\":\"exact\",\"enabled\":true,\"matchCount\":1}],\"error\":null,\"truncated\":false,\"previewCount\":null}"
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":\"RequestVerificationToken\",\"token\":\"not-kept\"}"
+    },
+    {
+      "request": "POST purge {\"days\":30,\"confirmed\":true}",
+      "antiforgery": true,
+      "status": 404,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET download?file=shop-20260131.clef",
+      "antiforgery": false,
+      "status": 404,
+      "contentType": null,
+      "body": ""
+    }
+  ],
+  "anonymous": [
+    {
+      "request": "GET capabilities",
+      "antiforgery": false,
+      "status": 401,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 401,
+      "contentType": null,
+      "body": ""
+    }
+  ],
+  "inProcess": [
+    {
+      "request": "GET antiforgery",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"headerName\":null,\"token\":null}"
+    },
+    {
+      "request": "POST rules {\"pattern\":\"order\",\"category\":\"Orders\",\"categoryMatch\":\"contains\",\"enabled\":true}",
+      "antiforgery": false,
+      "status": 201,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"id\":1,\"pattern\":\"order\",\"category\":\"Orders\",\"categoryMatch\":\"contains\",\"enabled\":true}"
+    }
+  ],
+  "performance": [
+    {
+      "request": "GET performance",
+      "antiforgery": false,
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"windowStart\":\"2026-12-26T20:51:37.5991906Z\",\"slowest\":[{\"at\":\"2026-12-26T20:51:37.6494127Z\",\"method\":\"\",\"route\":\"Import file\",\"isOperation\":true,\"statusCode\":null,\"succeeded\":false,\"durationMs\":1250},{\"at\":\"2026-12-26T20:51:37.6494097Z\",\"method\":\"GET\",\"route\":\"/orders/{id}\",\"isOperation\":false,\"statusCode\":500,\"succeeded\":false,\"durationMs\":480},{\"at\":\"2026-12-26T20:51:37.6494014Z\",\"method\":\"GET\",\"route\":\"/orders/{id}\",\"isOperation\":false,\"statusCode\":200,\"succeeded\":true,\"durationMs\":12.5}],\"since\":\"2026-12-26T20:51:37.6494014Z\",\"sampleCount\":3,\"truncated\":false,\"routes\":[{\"method\":\"\",\"route\":\"Import file\",\"isOperation\":true,\"count\":1,\"p50Ms\":1250,\"p95Ms\":1250,\"p99Ms\":1250,\"maxMs\":1250},{\"method\":\"GET\",\"route\":\"/orders/{id}\",\"isOperation\":false,\"count\":2,\"p50Ms\":12.5,\"p95Ms\":480,\"p99Ms\":480,\"maxMs\":480}],\"version\":\"cea0c99d.3\",\"readAt\":\"2026-12-26T20:51:37.6932359+00:00\"}"
+    }
+  ]
+}

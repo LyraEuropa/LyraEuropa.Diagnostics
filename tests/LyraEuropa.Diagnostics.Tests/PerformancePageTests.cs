@@ -51,7 +51,7 @@ public sealed class PerformancePageTests : IDisposable
         Assert.Equal(2, tables.Count);
         Assert.Equal(["Appels les plus lents", "Par route"], page.FindAll("h2").Select(h => h.TextContent));
         var slowest = tables[0].QuerySelectorAll("tbody td").Select(td => td.TextContent).ToArray();
-        Assert.Equal(["1,23 s", "GET", "/orders/{id}", "200", "2026-10-06 08:35:00"], slowest);
+        Assert.Equal(["1,23 s", "GET", "/orders/{id}", "200", "2026-10-06 08:35:00 UTC"], slowest);
         var route = tables[1].QuerySelectorAll("tbody td").Select(td => td.TextContent).ToArray();
         Assert.Equal(["GET", "/orders/{id}", "3", "980 ms", "1,23 s", "1,23 s", "1,23 s"], route);
         Assert.Empty(page.FindAll("[class], [style], style, link, script"));

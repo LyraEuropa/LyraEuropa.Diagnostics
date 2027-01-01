@@ -82,6 +82,9 @@ public sealed class BugReportCollectorOptions
     /// a collector that sends its headers and then trickles its body is given up on at this deadline too.</summary>
     public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>The path, under <see cref="BaseUrl"/>, the reports are posted to.</summary>
+    internal const string EndpointPath = "api/bug-reports";
+
     /// <summary>Whether both the address and the key are set.</summary>
     public bool IsConfigured => !string.IsNullOrWhiteSpace(BaseUrl) && !string.IsNullOrWhiteSpace(Key);
 
@@ -92,7 +95,7 @@ public sealed class BugReportCollectorOptions
         !string.IsNullOrWhiteSpace(BaseUrl)
         && Uri.TryCreate(BaseUrl.Trim().TrimEnd('/') + "/", UriKind.Absolute, out var root)
         && (root.Scheme == Uri.UriSchemeHttps || (root.Scheme == Uri.UriSchemeHttp && root.IsLoopback))
-            ? new Uri(root, BugReportForwarder.CollectorPath)
+            ? new Uri(root, EndpointPath)
             : null;
 }
 

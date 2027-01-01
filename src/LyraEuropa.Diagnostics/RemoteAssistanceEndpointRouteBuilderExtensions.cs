@@ -16,11 +16,13 @@ public static class RemoteAssistanceEndpointRouteBuilderExtensions
     /// <item>for everyone: <c>GET {pattern}/client.js</c>, the user's script, and <c>GET {pattern}/viewer.js</c>;</item>
     /// <item>for an authenticated user: <c>POST {pattern}/codes</c> (a new code),
     /// <c>GET {pattern}/sessions/{id}/user-events</c> (the session's state, server-sent events),
-    /// <c>POST {pattern}/sessions/{id}/snapshot</c> (the page while it is watched) and
+    /// <c>POST {pattern}/sessions/{id}/snapshot</c> (the page while it is watched),
+    /// <c>POST {pattern}/sessions/{id}/withheld</c> (the page is kept back while it hides the banner),
+    /// <c>POST {pattern}/sessions/{id}/present</c> (the user is still there, the answer to a <c>ping</c>) and
     /// <c>POST {pattern}/sessions/{id}/stop</c> (the user or the assistant stops);</item>
     /// <item>for <see cref="RemoteAssistanceDefaults.ViewerPolicy"/>: <c>GET {pattern}/view</c> (the assistant's page),
-    /// <c>POST {pattern}/redeem</c> (enter a code) and <c>GET {pattern}/sessions/{id}/viewer-events</c> (the state and
-    /// the page, server-sent events).</item>
+    /// <c>POST {pattern}/redeem</c> (enter a code), <c>GET {pattern}/sessions/{id}/viewer-events</c> (the state, and that
+    /// the page changed, server-sent events) and <c>GET {pattern}/sessions/{id}/viewer-page</c> (the page, part by part).</item>
     /// </list>
     /// Every <c>POST</c> must carry the <see cref="RemoteAssistanceDefaults.RequestHeader"/> header, which no other site
     /// can send. The answers are never cached (the scripts are revalidated) and left out of the request metrics.
@@ -51,12 +53,15 @@ public static class RemoteAssistanceEndpointRouteBuilderExtensions
         user.MapPost("/codes", (Func<HttpContext, IResult>)handlers.IssueCode).AddEndpointFilter(RequireHeader);
         user.MapGet("/sessions/{id}/user-events", (Func<HttpContext, string, IResult>)handlers.UserEvents);
         user.MapPost("/sessions/{id}/snapshot", (Func<HttpContext, string, Task<IResult>>)handlers.Snapshot).AddEndpointFilter(RequireHeader);
+        user.MapPost("/sessions/{id}/withheld", (Func<HttpContext, string, IResult>)handlers.Withheld).AddEndpointFilter(RequireHeader);
+        user.MapPost("/sessions/{id}/present", (Func<HttpContext, string, IResult>)handlers.Present).AddEndpointFilter(RequireHeader);
         user.MapPost("/sessions/{id}/stop", (Func<HttpContext, string, IResult>)handlers.Stop).AddEndpointFilter(RequireHeader);
 
         var viewer = group.MapGroup(string.Empty).RequireAuthorization(RemoteAssistanceDefaults.ViewerPolicy).AddEndpointFilter(NoStore.Apply);
         viewer.MapGet("/view", (Func<HttpContext, IResult>)handlers.ViewerPage);
         viewer.MapPost("/redeem", (Func<HttpContext, Task<IResult>>)handlers.Redeem).AddEndpointFilter(RequireHeader);
         viewer.MapGet("/sessions/{id}/viewer-events", (Func<HttpContext, string, IResult>)handlers.ViewerEvents);
+        viewer.MapGet("/sessions/{id}/viewer-page", (Func<HttpContext, string, long, int, int, IResult>)handlers.ViewerPart);
         return group;
     }
 

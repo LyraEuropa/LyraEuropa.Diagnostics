@@ -27,15 +27,15 @@ public sealed class BugReportLauncher
     internal IDisposable Register(Func<Task> open)
     {
         _open = open;
-        return new Registration(this, open);
+        return new Registration(() =>
+        {
+            if (_open == open)
+                _open = null;
+        });
     }
 
-    private sealed class Registration(BugReportLauncher launcher, Func<Task> open) : IDisposable
+    private sealed class Registration(Action remove) : IDisposable
     {
-        public void Dispose()
-        {
-            if (launcher._open == open)
-                launcher._open = null;
-        }
+        public void Dispose() => remove();
     }
 }

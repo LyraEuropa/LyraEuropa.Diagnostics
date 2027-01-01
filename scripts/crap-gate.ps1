@@ -1,4 +1,4 @@
-# crap-gate 3
+# crap-gate 4
 #
 # CRAP gate. DO NOT EDIT A COPY: this file is copied verbatim into scripts/ of every .NET repository.
 # Everything project-specific lives in the repository's .config/crap-exceptions.json.
@@ -10,11 +10,19 @@
 # on the bare filename counted its lines twice and halved its coverage. A method above the threshold fails unless the exceptions file admits it with a
 # reason and a complexity ceiling. Left out as generated code: Razor BuildRenderTree, lambdas and their
 # closure classes, files under obj/, *.g.cs, *.g.i.cs, *.Designer.cs and EF Core Migrations/. An async or
-# iterator state machine (Type/<Name>d__N.MoveNext) is scored under its source method's name.
+# iterator state machine (Type/<Name>d__N.MoveNext) is scored under its source method's name. Each overload is
+# scored on its own: merged under one name, a complex uncovered overload was diluted in the lines of a covered
+# one and passed. File (letter case ignored), class, method and signature, without the ordinal the compiler gives a
+# state machine or a local function, tell most overloads apart. A generic method and its non-generic twin share all
+# of them (the signature has no generic arity): the methods of one assembly in one report are always distinct, and
+# they match the method of another report only when both hold a line with the same number.
+# Known limits: a method whose reports share no line (a body wholly different per target framework), or whose
+# signature differs between them, is scored once for each.
 #
 # Exceptions file:
 #   { "exceptions":    [ { "method": "Namespace.Type::Method", "complexity": 40, "reason": "..." } ],
 #     "excludedFiles": [ { "pattern": "*/Localization/PluralRules.cs", "reason": "..." } ] }
+# Overloads above the threshold take one entry each under that name: the highest ceiling goes to the most complex.
 # An exception that no longer serves, or whose ceiling is above the method's complexity, fails the gate,
 # and so does an excluded-file pattern that matches no scored file: the list only ever shrinks to the truth.
 
@@ -101,8 +109,9 @@ foreach ($excluded in $excludedFiles) {
 }
 $excludedUsed = @{}
 
-# Method key -> merged figures across every report.
-$methods = @{}
+# One entry per method overload, its figures merged across every report. The name the exceptions file uses is shared by
+# the overloads. Entries are grouped by what Cobertura writes of a method; a group holds one entry per twin.
+$methods = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
 foreach ($report in $reports) {
     [xml]$coverage = Get-Content -LiteralPath $report.FullName -Raw
     # A report without any class means the collection failed (coverlet instruments the test output in place: another
@@ -112,7 +121,10 @@ foreach ($report in $reports) {
         throw "Cobertura report without any class: $($report.FullName). Coverage was not collected (another process probably held the test assemblies): run the tests again."
     }
     $sources = @($coverage.coverage.sources.source | Where-Object { $_ } | ForEach-Object { [string]$_ })
-    foreach ($class in @($coverage.coverage.packages.package.classes.class)) {
+    foreach ($package in @($coverage.coverage.packages.package)) {
+    # The entries this assembly of this report already feeds: two of its methods are never the same one.
+    $claimed = [Collections.Generic.HashSet[object]]::new()
+    foreach ($class in @($package.classes.class)) {
         if ($null -eq $class) { continue }
         $relative = [string]$class.filename
         $file = Resolve-ClassFile $relative $sources
@@ -133,10 +145,22 @@ foreach ($report in $reports) {
             $lines = @($method.lines.line | Where-Object { $_ })
             if ($lines.Count -eq 0) { continue }
             $complexity = [double]::Parse([string]$method.complexity, $invariant)
-            if (-not $methods.ContainsKey($key)) {
-                $methods[$key] = @{ File = $file; Line = [int]$lines[0].number; Complexity = $complexity; Lines = @{} }
+            # The compiler's ordinal of a state machine or a local function moves with the target framework.
+            $overload = @($file.ToUpperInvariant(), ([string]$class.name -replace '>d__\d+', '>d'),
+                ([string]$method.name -replace '\|\d+_\d+', ''), [string]$method.signature) -join '|'
+            if (-not $methods.ContainsKey($overload)) { $methods[$overload] = [Collections.Generic.List[object]]::new() }
+            $entry = $null
+            foreach ($twin in $methods[$overload]) {
+                if (-not $claimed.Contains($twin) -and @($lines | Where-Object { $twin.Lines.ContainsKey("$file#$($_.number)") }).Count -gt 0) {
+                    $entry = $twin
+                    break
+                }
             }
-            $entry = $methods[$key]
+            if ($null -eq $entry) {
+                $entry = @{ Key = $key; File = $file; Line = [int]$lines[0].number; Complexity = $complexity; Lines = @{} }
+                $methods[$overload].Add($entry)
+            }
+            [void]$claimed.Add($entry)
             $entry.Complexity = [Math]::Max($entry.Complexity, $complexity)
             foreach ($line in $lines) {
                 $number = "$file#$($line.number)"
@@ -144,6 +168,7 @@ foreach ($report in $reports) {
                 $entry.Lines[$number] = [bool]$entry.Lines[$number] -or $hit
             }
         }
+    }
     }
 }
 
@@ -153,13 +178,12 @@ foreach ($excluded in $excludedFiles) {
     }
 }
 
-$entries = @(foreach ($key in $methods.Keys) {
-    $m = $methods[$key]
+$entries = @(foreach ($m in $methods.Values | ForEach-Object { $_ }) {
     $valid = $m.Lines.Count
     $covered = @($m.Lines.Values | Where-Object { $_ }).Count
     $uncovered = 1 - ($covered / $valid)
     [pscustomobject]@{
-        Key        = $key
+        Key        = $m.Key
         File       = $m.File
         Line       = $m.Line
         Complexity = $m.Complexity
@@ -181,36 +205,45 @@ foreach ($exception in $exceptions) {
         $failures.Add('An exception names no method.')
         continue
     }
-    if ($byKey.ContainsKey($exception.method)) {
-        $failures.Add("$($exception.method) is admitted twice.")
-    }
-    $byKey[$exception.method] = $exception
+    if (-not $byKey.ContainsKey($exception.method)) { $byKey[$exception.method] = [Collections.Generic.List[object]]::new() }
+    $byKey[$exception.method].Add($exception)
     if ([string]::IsNullOrWhiteSpace([string]$exception.reason)) {
         $failures.Add("$($exception.method) is admitted without a reason.")
     }
 }
 
-$used = @{}
-foreach ($entry in $entries | Where-Object Score -gt $Threshold | Sort-Object Score -Descending) {
-    $exception = $byKey[$entry.Key]
-    $where = "$($entry.File):$($entry.Line)"
-    if ($null -eq $exception) {
-        $failures.Add(('{0} scores {1:N1} (complexity {2}, lines covered {3:P0}) above {4}, {5}: split it or cover it.' -f
-            $entry.Key, $entry.Score, $entry.Complexity, $entry.Coverage, $Threshold, $where))
-        continue
-    }
-    $used[$entry.Key] = $entry.Complexity
-    if ($entry.Complexity -gt [double]$exception.complexity) {
-        $failures.Add("$($entry.Key) grew to complexity $($entry.Complexity), above its admitted ceiling $($exception.complexity), ${where}.")
+# The overloads above the threshold under each name, the most complex first.
+$above = @{}
+foreach ($entry in $entries | Where-Object Score -gt $Threshold | Sort-Object Complexity, Score -Descending) {
+    if (-not $above.ContainsKey($entry.Key)) { $above[$entry.Key] = [Collections.Generic.List[object]]::new() }
+    $above[$entry.Key].Add($entry)
+}
+
+# One exception admits one overload: the highest ceiling goes to the most complex.
+foreach ($name in $above.Keys | Sort-Object) {
+    $admitted = @(if ($byKey.ContainsKey($name)) { $byKey[$name] | Sort-Object { [double]$_.complexity } -Descending })
+    for ($i = 0; $i -lt $above[$name].Count; $i++) {
+        $entry = $above[$name][$i]
+        $where = "$($entry.File):$($entry.Line)"
+        if ($i -ge $admitted.Count) {
+            $failures.Add(('{0} scores {1:N1} (complexity {2}, lines covered {3:P0}) above {4}, {5}: split it or cover it.' -f
+                $entry.Key, $entry.Score, $entry.Complexity, $entry.Coverage, $Threshold, $where))
+        }
+        elseif ($entry.Complexity -gt [double]$admitted[$i].complexity) {
+            $failures.Add("$($entry.Key) grew to complexity $($entry.Complexity), above its admitted ceiling $($admitted[$i].complexity), ${where}.")
+        }
+        elseif ($entry.Complexity -lt [double]$admitted[$i].complexity) {
+            $failures.Add("$($entry.Key) is down to complexity $($entry.Complexity): lower its ceiling from $($admitted[$i].complexity), ${where}.")
+        }
     }
 }
 
-foreach ($exception in $exceptions | Where-Object { $_.method }) {
-    if (-not $used.ContainsKey($exception.method)) {
-        $failures.Add("$($exception.method) no longer scores above $Threshold (or is gone): remove its exception.")
+foreach ($name in $byKey.Keys | Sort-Object) {
+    if (-not $above.ContainsKey($name)) {
+        $failures.Add("$name no longer scores above $Threshold (or is gone): remove its exception.")
     }
-    elseif ($used[$exception.method] -lt [double]$exception.complexity) {
-        $failures.Add("$($exception.method) is down to complexity $($used[$exception.method]): lower its ceiling from $($exception.complexity).")
+    elseif ($byKey[$name].Count -gt $above[$name].Count) {
+        $failures.Add("$name is admitted $($byKey[$name].Count) times for $($above[$name].Count) overload(s) above ${Threshold}: remove the extra exception.")
     }
 }
 

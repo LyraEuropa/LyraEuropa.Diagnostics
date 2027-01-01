@@ -19,6 +19,10 @@ namespace LyraEuropa.Diagnostics;
 /// and, in the rest of <see cref="PerformanceOptions.MemoryLimitBytes"/>, a rolling ring of samples for the
 /// per-route percentiles (<see cref="SampleRing"/>); requests and operations share both.
 ///
+/// A connection kept open is no request to time and is left out: a WebSocket (status 101, or an accepted <c>CONNECT</c>
+/// over HTTP/2) always, a stream of server-sent events and the waits of a SignalR hub when the host registers
+/// <c>AddLyraPerformance()</c>.
+///
 /// The window lives in this process's memory and restarts with it; <see cref="RequestPerformanceSummary.WindowStart"/>
 /// and <see cref="RequestPerformanceSummary.Since"/> state since when the figures count.
 /// </summary>
@@ -55,6 +59,7 @@ public sealed class RequestPerformanceRecorder : IHostedService, IDisposable
     private readonly Lock _gate = new();
     private readonly string _instance = Guid.NewGuid().ToString("N")[..8];
     private long _recorded;
+    private readonly ILongLivedRequests? _longLived;
     private MeterListener? _listener;
     private bool _disposed;
 
@@ -96,6 +101,11 @@ public sealed class RequestPerformanceRecorder : IHostedService, IDisposable
         _startedAt = now;
         _filter = _options.RouteFilter ?? IsMeasuredByDefault;
     }
+
+    /// <summary>Creates the recorder of a host that recognizes its own long-lived requests.</summary>
+    internal RequestPerformanceRecorder(
+        IOptions<PerformanceOptions> options, TimeProvider time, IMeterFactory meterFactory, ILongLivedRequests? longLived)
+        : this(options, time, meterFactory) => _longLived = longLived;
 
     /// <summary>
     /// Starts listening to the ASP.NET Core request histogram and to the host's instruments. The host calls it
@@ -275,8 +285,14 @@ public sealed class RequestPerformanceRecorder : IHostedService, IDisposable
             }
         }
 
+        if (IsConnection(method, status) || _longLived?.IsCurrent() == true) return;
+
         Record(route, method, status, value * 1000);
     }
+
+    // A WebSocket: the upgrade of an HTTP/1.1 request, or the CONNECT that opens one over HTTP/2.
+    private static bool IsConnection(string method, int status) =>
+        status == 101 || (method == "CONNECT" && status is >= 200 and < 300);
 
     // Only host instruments publish long measurements to this listener: the request histogram is a double one.
     private void OnMeasurement(Instrument instrument, long value, ReadOnlySpan<KeyValuePair<string, object?>> tags, object? state) =>

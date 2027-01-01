@@ -3,8 +3,16 @@
 @implements IAsyncDisposable
 @* The bug report dialog, placed once in the application's layout. A native modal <dialog> (Escape and the Cancel
    button close it), semantic HTML with stable class names and no stylesheet: the host styles .lyra-bug-report. *@
-<dialog @ref="_dialog" class="lyra-bug-report @Class" aria-labelledby="lyra-bug-report-title">
-    @if (_phase != Phase.Closed)
+<dialog @ref="_dialog" class="lyra-bug-report @Class" aria-labelledby="lyra-bug-report-title" open="@(_phase == Phase.Unavailable)">
+    @if (_phase == Phase.Unavailable)
+    {
+        <h2 id="lyra-bug-report-title">@L["DialogTitle"]</h2>
+        <p role="alert" class="lyra-bug-report__message">@L["ScriptUnavailable"]</p>
+        <div class="lyra-bug-report__actions">
+            <button type="button" @ref="_closeUnavailable" @onclick="CloseUnavailable">@L["Close"]</button>
+        </div>
+    }
+    else if (_phase != Phase.Closed)
     {
         <h2 id="lyra-bug-report-title">@L["DialogTitle"]</h2>
         <section class="lyra-bug-report__screenshot" aria-label="@L["ScreenshotLabel"]">

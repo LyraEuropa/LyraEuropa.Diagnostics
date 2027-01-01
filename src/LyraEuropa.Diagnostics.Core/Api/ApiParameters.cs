@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 using System.Globalization;
-using Microsoft.AspNetCore.Http;
+using LyraEuropa.Diagnostics.Logs;
 
 namespace LyraEuropa.Diagnostics.Api;
 
@@ -8,13 +8,10 @@ namespace LyraEuropa.Diagnostics.Api;
 /// Reads the query string of an API request strictly: unlike a page address a person edits, a value a program sends
 /// wrong is refused, never ignored. The first refusal is kept in <see cref="Error"/>; a refused value reads as absent.
 /// </summary>
-internal sealed class ApiParameters(IQueryCollection query)
+internal sealed class ApiParameters(ApiQuery query)
 {
-    private static readonly string[] DateFormats =
-        ["yyyy-MM-dd", "yyyy-MM-ddTHH:mmK", "yyyy-MM-ddTHH:mm:ssK", "yyyy-MM-ddTHH:mm:ss.FFFFFFFK"];
-
     /// <summary>The query read.</summary>
-    public IQueryCollection Query => query;
+    public ApiQuery Query => query;
 
     /// <summary>Why the request is refused, or null.</summary>
     public string? Error { get; private set; }
@@ -26,7 +23,7 @@ internal sealed class ApiParameters(IQueryCollection query)
     /// <paramref name="maxLength"/> characters.</summary>
     public string? Text(string name, int maxLength)
     {
-        var value = query[name].ToString().Trim();
+        var value = query[name].Trim();
         if (value.Length == 0)
             return null;
         if (value.Length <= maxLength)
@@ -63,7 +60,7 @@ internal sealed class ApiParameters(IQueryCollection query)
     {
         if (Text(name, 64) is not { } text)
             return null;
-        if (NameOf<T>(text) is { } value)
+        if (LogValues.NameOf<T>(text) is { } value)
             return value;
         Refuse($"'{name}' is one of {string.Join(", ", Enum.GetNames<T>())}.");
         return null;
@@ -74,21 +71,9 @@ internal sealed class ApiParameters(IQueryCollection query)
     {
         if (Text(name, 40) is not { } text)
             return null;
-        if (ParseInstant(text) is { } instant)
+        if (LogValues.ParseInstant(text) is { } instant)
             return instant;
         Refuse($"'{name}' is an ISO 8601 date, such as 2026-01-31 or 2026-01-31T13:45:00Z.");
         return null;
     }
-
-    /// <summary>The value of <typeparamref name="T"/> named <paramref name="text"/>, or null when it names none.</summary>
-    public static T? NameOf<T>(string text)
-        where T : struct, Enum =>
-        Enum.GetNames<T>().FirstOrDefault(known => known.Equals(text, StringComparison.OrdinalIgnoreCase)) is { } name
-            ? Enum.Parse<T>(name)
-            : null;
-
-    /// <summary>An ISO 8601 date or instant, or null when <paramref name="text"/> is not one.</summary>
-    public static DateTimeOffset? ParseInstant(string text) =>
-        DateTimeOffset.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var instant) ? instant : null;
 }

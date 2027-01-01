@@ -143,7 +143,7 @@ public sealed class LogsEndpointTests : IDisposable
     public async Task TheCsvExport_IsTheWholeSelection_GuardedAgainstFormulas()
     {
         WriteJournal();
-        await using var host = await LogsHost.StartAsync(_folder.Path, options => options.PageSize = 1);
+        await using var host = await LogsHost.StartAsync(_folder.Path, options => (options.PageSize, options.SiteName) = (1, "Shop"));
 
         var response = await host.Client.GetAsync("/logs?format=csv&file=app-20261108.json", Ct);
         var bytes = await response.Content.ReadAsByteArrayAsync(Ct);
@@ -152,7 +152,8 @@ public sealed class LogsEndpointTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal([0xEF, 0xBB, 0xBF], bytes[..3]); // the byte order mark comes through the streamed body
         Assert.Equal("text/csv", response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("logs.csv", response.Content.Headers.ContentDisposition?.FileName);
+        Assert.Matches(@"^shop-(logs|journaux)-\d{4}-\d{2}-\d{2}-\d{4}\.csv$", response.Content.Headers.ContentDisposition?.FileName);
+        Assert.StartsWith("\uFEFF\"Date\",\"Level\"", csv, StringComparison.Ordinal);
         var lines = csv.TrimEnd().Split("\r\n");
         Assert.Equal(4, lines.Length); // header + the file's three events, not just the page's one
         Assert.Contains("\"'=HYPERLINK(\"\"http://evil\"\") clicked\"", csv, StringComparison.Ordinal);

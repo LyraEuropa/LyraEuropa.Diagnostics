@@ -3,8 +3,9 @@
 // (installed once, as soon as the dialog renders), the capture of the current page, the speech dictation, and the
 // sending of the report to the application's own server. Nothing here talks to a third party: the screenshot is
 // rasterized in the page by modern-screenshot (MIT), loaded on the first capture only; lyra-bug-report-mask.js says what
-// it leaves out and blanks.
+// it leaves out and blanks, and lyra-bug-report-inert.js builds the copy it draws, in which nothing runs.
 
+import { createInertCopy } from './lyra-bug-report-inert.js';
 import { isCopied, mask, unmark, watchSecretFields } from './lyra-bug-report-mask.js';
 
 const MAX_CONSOLE = 50;
@@ -96,16 +97,24 @@ function escapeAt(text, index) {
     return UNESCAPED.test(character) ? { character, size: 5 } : null;
 }
 
-/** The backslashes of an escaped quote after a run of them: the run when it is odd, else one level more than half. */
 /**
  * The quote an HTML character reference at the index stands for, with its length (QuoteEntityAt() on the server):
  * &quot; &apos; &#34; &#39; &#x22; &#x27;, leading zeros and either case allowed, and &quot or a numeric one without its
  * semicolon, as a browser reads them; null for anything else.
  */
 function quoteEntityAt(text, index) {
+    return namedQuoteAt(text, index) ?? numericQuoteAt(text, index);
+}
+
+/** The quote a named reference at the index stands for (&quot, &QUOT, &apos;), with its length; null for anything else. */
+function namedQuoteAt(text, index) {
     if (text.startsWith('&quot', index) || text.startsWith('&QUOT', index))
         return { character: '"', size: text[index + 5] === ';' ? 6 : 5 };
-    if (text.startsWith('&apos;', index)) return { character: "'", size: 6 };
+    return text.startsWith('&apos;', index) ? { character: "'", size: 6 } : null;
+}
+
+/** The quote a numeric reference at the index stands for (34 or 39, up to 7 digits), with its length; null otherwise. */
+function numericQuoteAt(text, index) {
     if (!text.startsWith('&#', index)) return null;
     const hex = text[index + 2] === 'x' || text[index + 2] === 'X';
     const start = index + (hex ? 3 : 2);
@@ -123,8 +132,16 @@ function folded(text) {
     return text.replace(FOLDED_LETTERS, letter => FOLDED[letter]);
 }
 
+/** The backslashes of an escaped quote after a run of them: the run when it is odd, else one level more than half. */
 function quoteBackslashes(run) {
     return run % 2 === 1 ? run : 2 * quoteBackslashes(run / 2) + 1;
+}
+
+/** How many backslashes a run of them followed by the escape is read with; -1 when the run is read as written. */
+function keptBackslashes(escape, run) {
+    if (escape === null) return -1;
+    if (escape.character === '"' || escape.character === "'") return quoteBackslashes(run);
+    return run % 2 === 1 ? run - 1 : -1;
 }
 
 /**
@@ -158,10 +175,7 @@ function readable(original) {
         let end = index;
         while (text[end] === '\\') end++;
         const escape = escapeAt(text, end);
-        const run = end - index;
-        const kept = escape === null ? -1
-            : escape.character === '"' || escape.character === "'" ? quoteBackslashes(run)
-            : run % 2 === 1 ? run - 1 : -1;
+        const kept = keptBackslashes(escape, end - index);
         if (kept < 0) {
             for (; index < end; index++) {
                 subject += '\\';
@@ -336,16 +350,19 @@ function wrapFetch() {
     };
 }
 
+function wrapHistoryMethod(name, record) {
+    const original = history[name];
+    history[name] = function (...args) {
+        const result = original.apply(this, args);
+        record();
+        return result;
+    };
+}
+
 function wrapHistory() {
     const record = () => push(state.navigation, { at: now(), url: cut(location.href) }, MAX_NAVIGATION);
-    for (const name of ['pushState', 'replaceState']) {
-        const original = history[name];
-        history[name] = function (...args) {
-            const result = original.apply(this, args);
-            record();
-            return result;
-        };
-    }
+    wrapHistoryMethod('pushState', record);
+    wrapHistoryMethod('replaceState', record);
     window.addEventListener('popstate', record);
     record();
 }
@@ -386,6 +403,7 @@ function nextFrame() {
 export async function capture(draftId, excludeSelector) {
     discardScreenshot(draftId);
     const marked = [];
+    const inert = createInertCopy();
     try {
         await nextFrame();
         const { domToBlob } = await import('./lib/modern-screenshot/modern-screenshot.mjs');
@@ -396,8 +414,12 @@ export async function capture(draftId, excludeSelector) {
             type: 'image/png',
             width, height, scale: ratio,
             style: { transform: `translate(${-window.scrollX}px, ${-window.scrollY}px)` },
-            filter: node => isCopied(node, excludeSelector, marked),
+            filter: node => inert.draws(node) && isCopied(node, excludeSelector, marked),
+            copyNode: inert.copyNode,
+            allowImage: inert.allowImage,
+            allowFont: inert.allowFont,
             onCloneEachNode: mask,
+            onCreateForeignObjectSvg: inert.complete,
         });
         if (!blob || blob.size === 0) throw new Error('empty image');
         const url = URL.createObjectURL(blob);
@@ -541,16 +563,27 @@ function unique(object, name) {
  */
 function bound(value, budget, depth) {
     if (budget.values-- <= 0 || budget.characters <= 0) return '…';
-    if (value !== null && typeof value === 'object' && typeof value.toJSON === 'function') value = value.toJSON();
-    if (typeof value === 'string') {
-        const text = cut(value);
-        budget.characters -= text.length;
-        return text;
-    }
+    value = jsonForm(value);
+    if (typeof value === 'string') return boundText(value, budget);
     if (typeof value === 'number' || typeof value === 'boolean' || value === null || value === undefined) return value ?? null;
     if (typeof value !== 'object') return cut(String(value));
     if (depth >= MAX_STATE_DEPTH) return '…';
     if (Array.isArray(value)) return value.slice(0, MAX_STATE_ITEMS).map(item => bound(item, budget, depth + 1));
+    return boundProperties(value, budget, depth);
+}
+
+/** What toJSON() gives of an object that has it (a date, say), else the value itself. */
+function jsonForm(value) {
+    return value !== null && typeof value === 'object' && typeof value.toJSON === 'function' ? value.toJSON() : value;
+}
+
+function boundText(value, budget) {
+    const text = cut(value);
+    budget.characters -= text.length;
+    return text;
+}
+
+function boundProperties(value, budget, depth) {
     const result = {};
     for (const key of Object.keys(value).slice(0, MAX_STATE_ITEMS)) {
         const name = unique(result, cut(key));

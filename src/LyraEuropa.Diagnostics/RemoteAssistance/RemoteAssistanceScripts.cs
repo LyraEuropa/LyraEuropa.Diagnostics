@@ -13,10 +13,11 @@ namespace LyraEuropa.Diagnostics.RemoteAssistance;
 /// </summary>
 internal sealed class RemoteAssistanceScripts
 {
-    private readonly Script _client = Load("client.js");
-    private readonly Script _viewer = Load("viewer.js");
+    // One script for the page, in a block so the texts and the factories are not globals of the host's page.
+    private readonly Script _client = Script.Of([.. "{\n"u8, .. Load("texts.js"), .. Load("banner.js"), .. Load("memory.js"), .. Load("patience.js"), .. Load("client.js"), .. "}\n"u8]);
+    private readonly Script _viewer = Script.Of(Load("viewer.js"));
 
-    /// <summary>The user's script, <c>GET {pattern}/client.js</c>.</summary>
+    /// <summary>The user's script, <c>GET {pattern}/client.js</c>: the texts, the banner, what the tab keeps, how long a page may take, then the session.</summary>
     public IResult Client(HttpContext context) => Serve(context, _client);
 
     /// <summary>The assistant's script, <c>GET {pattern}/viewer.js</c>.</summary>
@@ -34,16 +35,18 @@ internal sealed class RemoteAssistanceScripts
         return Results.Bytes(script.Bytes, "text/javascript; charset=utf-8");
     }
 
-    private static Script Load(string name)
+    private static byte[] Load(string name)
     {
         var assembly = typeof(RemoteAssistanceScripts).Assembly;
         using var stream = assembly.GetManifestResourceStream($"LyraEuropa.Diagnostics.RemoteAssistance.{name}")
             ?? throw new InvalidOperationException($"The remote assistance script {name} is missing from the assembly.");
         using var copy = new MemoryStream();
         stream.CopyTo(copy);
-        var bytes = copy.ToArray();
-        return new Script(bytes, $"\"{Convert.ToHexStringLower(SHA256.HashData(bytes))[..32]}\"");
+        return copy.ToArray();
     }
 
-    private sealed record Script(byte[] Bytes, string ETag);
+    private sealed record Script(byte[] Bytes, string ETag)
+    {
+        public static Script Of(byte[] bytes) => new(bytes, $"\"{Convert.ToHexStringLower(SHA256.HashData(bytes))[..32]}\"");
+    }
 }

@@ -290,7 +290,7 @@ else
                                 <td colspan="6">
                                     <dl>
                                         <dt>@L["Date"]</dt>
-                                        <dd><time datetime="@LogsFormat.Iso(entry.Timestamp)">@LogsFormat.Date(entry.Timestamp, L) @L["Utc"]</time></dd>
+                                        <dd><time datetime="@LogsFormat.Iso(entry.Timestamp)">@LogsFormat.Date(entry.Timestamp, L)</time></dd>
                                         <dt>@L["LevelColumn"]</dt>
                                         <dd>@Severity(entry.Level)</dd>
                                         @if (entry.Category is not null)

@@ -50,6 +50,10 @@ public sealed record RemoteAssistanceJournalEntry(
     /// <summary>The code or the session reached the end of its lifetime.</summary>
     public const string ReasonExpired = "expired";
 
+    /// <summary>The user's browser gave no sign of life for <see cref="RemoteAssistanceOptions.UserAbsenceTimeout"/>: the tab
+    /// was closed, the user signed out, or the network was cut.</summary>
+    public const string ReasonUserLeft = "user-left";
+
     /// <summary>The user generated a new code, which replaces the previous one.</summary>
     public const string ReasonReplaced = "replaced";
 
@@ -86,8 +90,12 @@ public interface IRemoteAssistanceJournal
 }
 
 /// <summary>The default journal: one structured log event per entry.</summary>
-internal sealed partial class LoggerRemoteAssistanceJournal(ILoggerFactory loggers) : IRemoteAssistanceJournal
+internal sealed class LoggerRemoteAssistanceJournal(ILoggerFactory loggers) : IRemoteAssistanceJournal
 {
+    private static readonly Action<ILogger, RemoteAssistanceEvent, string?, string?, string?, string?, DateTimeOffset, Exception?> Step = At(LogLevel.Information);
+
+    private static readonly Action<ILogger, RemoteAssistanceEvent, string?, string?, string?, string?, DateTimeOffset, Exception?> Refusal = At(LogLevel.Warning);
+
     private readonly ILogger _logger = loggers.CreateLogger("LyraEuropa.Diagnostics.RemoteAssistance");
 
     /// <inheritdoc />
@@ -95,11 +103,11 @@ internal sealed partial class LoggerRemoteAssistanceJournal(ILoggerFactory logge
     {
         ArgumentNullException.ThrowIfNull(entry);
         // A refused attempt is the only entry that signals an attack in progress: a warning, so it stands out.
-        var level = entry.Event == RemoteAssistanceEvent.AttemptRefused ? LogLevel.Warning : LogLevel.Information;
-        Log(_logger, level, entry.Event, entry.SessionId, entry.UserId, entry.ViewerId, entry.Reason, entry.At);
+        var log = entry.Event == RemoteAssistanceEvent.AttemptRefused ? Refusal : Step;
+        log(_logger, entry.Event, entry.SessionId, entry.UserId, entry.ViewerId, entry.Reason, entry.At, null);
     }
 
-    [LoggerMessage(EventId = 1, Message = "Remote assistance {Event}: session {SessionId}, user {UserId}, viewer {ViewerId}, reason {Reason}, at {At:O}")]
-    private static partial void Log(ILogger logger, LogLevel level, RemoteAssistanceEvent @event, string? sessionId,
-        string? userId, string? viewerId, string? reason, DateTimeOffset at);
+    private static Action<ILogger, RemoteAssistanceEvent, string?, string?, string?, string?, DateTimeOffset, Exception?> At(LogLevel level) =>
+        LoggerMessage.Define<RemoteAssistanceEvent, string?, string?, string?, string?, DateTimeOffset>(level, new EventId(1, "Log"),
+            "Remote assistance {Event}: session {SessionId}, user {UserId}, viewer {ViewerId}, reason {Reason}, at {At:O}");
 }

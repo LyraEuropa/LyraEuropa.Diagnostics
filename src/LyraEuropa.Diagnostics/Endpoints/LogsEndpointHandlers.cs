@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
+using LyraEuropa.Diagnostics.Api;
 using LyraEuropa.Diagnostics.Components;
 using LyraEuropa.Diagnostics.Logs;
 
@@ -34,7 +35,8 @@ internal sealed class LogsEndpointHandlers(string pattern)
         var found = await services.Journal.SearchAsync(query.ToSearch(), cancellationToken);
         var rows = found.Entries;
         if (query.Csv)
-            return TypedResults.Stream(body => LogsCsv.WriteAsync(rows, body, cancellationToken), "text/csv; charset=utf-8", "logs.csv");
+            return TypedResults.Stream(body => LogsCsv.WriteAsync(rows, body, services.Time.LocalTimeZone, cancellationToken),
+                "text/csv; charset=utf-8", LogExportName.Csv(services.Options, services.Strings["ExportName"], services.Time));
 
         var pageSize = services.Options.PageSize;
         var pageCount = Math.Max(1, (rows.Count + pageSize - 1) / pageSize);
@@ -68,31 +70,8 @@ internal sealed class LogsEndpointHandlers(string pattern)
     public async Task<IResult> Download(HttpContext context)
     {
         var services = Services.Of(context);
-        var files = await services.Journal.ListFilesAsync(context.RequestAborted);
-        var (lookup, file) = LogDirectory.Find(context.Request.Query["file"].ToString(), files);
-        if (lookup == LogFileLookup.None)
-            return TypedResults.BadRequest();
-        if (Refusal(lookup) is { } refusal)
-            return refusal;
-        Stream? source;
-        try
-        {
-            source = await services.Journal.OpenFileAsync(file!.Name, context.RequestAborted);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // There, but held or not readable at this moment: neither missing nor a failure of the application.
-            return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
-        }
-        // Null when deleted by the sink's retention between the listing and the opening.
-        if (source is null)
-            return TypedResults.NotFound();
-        // Sent as it was when opened, without a length announced up front: the sink may append to it meanwhile.
-        return TypedResults.Stream(async body =>
-        {
-            await using (source)
-                await LogFileReader.CopySnapshotAsync(source, body, context.RequestAborted);
-        }, "application/octet-stream", file.Name);
+        var (status, file) = await LogDownload.OpenAsync(services.Journal, context.Request.Query["file"].ToString(), context.RequestAborted);
+        return file is null ? TypedResults.StatusCode((int)status) : ApiAnswers.Send(file, context.RequestAborted);
     }
 
     /// <summary>GET <c>{pattern}/rules</c>: the rules, the new-rule form (prefilled from the address) and the purge.</summary>

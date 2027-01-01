@@ -13,7 +13,8 @@ public static class PerformanceServiceCollectionExtensions
     /// <summary>
     /// Registers <see cref="RequestPerformanceRecorder"/> through
     /// <see cref="PerformanceCollectorServiceCollectionExtensions.AddLyraPerformanceCollector"/>, started with the
-    /// host so it hears the first request, and what the performance page renders with (Razor components,
+    /// host so it hears the first request, what leaves the long-lived connections out of the
+    /// figures (server-sent events, SignalR waits), and what the performance page renders with (Razor components,
     /// localization). Safe to call more than once: the recorder is registered once and every
     /// <paramref name="configure"/> is applied.
     /// Pair it with <see cref="Microsoft.AspNetCore.Builder.PerformanceEndpointRouteBuilderExtensions.MapLyraPerformance"/>.
@@ -29,6 +30,8 @@ public static class PerformanceServiceCollectionExtensions
 
         services.AddLocalization();
         services.AddRazorComponents();
+        services.AddHttpContextAccessor();
+        services.AddSingleton<ILongLivedRequests, LongLivedRequests>();
         services.AddSingleton<PerformancePageServices>();
         return services;
     }

@@ -8,8 +8,9 @@ internal static class LogSelection
     /// first enabled rule that matches it, or none.</summary>
     public static List<LogRow> Rows(IEnumerable<LogEntry> entries, IReadOnlyList<LogRule> rules, LogSearch search)
     {
+        var columns = search.Filters.Select(LogColumns.Predicate).ToList();
         var enabled = rules.Where(rule => rule.Enabled).ToList();
-        return Order(entries.Where(search.Accepts), search)
+        return Order(entries.Where(entry => search.Accepts(entry) && columns.All(column => column(entry))), search)
             .Select(entry => new LogRow(entry, enabled.FirstOrDefault(candidate => candidate.Matches(entry))))
             .ToList();
     }
@@ -21,11 +22,13 @@ internal static class LogSelection
         {
             LogSortField.Level => Primary(entries, entry => entry.Level, descending),
             LogSortField.Category => Primary(entries, entry => entry.Category ?? "", descending, StringComparer.OrdinalIgnoreCase),
+            LogSortField.Message => Primary(entries, entry => entry.Message, descending, StringComparer.OrdinalIgnoreCase),
+            LogSortField.CorrelationId => Primary(entries, entry => entry.CorrelationId ?? "", descending, StringComparer.OrdinalIgnoreCase),
             _ => entries.OrderBy(entry => entry.Timestamp, descending).ThenBy(entry => entry.Sequence, descending),
         };
     }
 
-    // Level and category ties are always newest first, whatever the direction, so the page stays readable.
+    // Ties of another column than the instant are always newest first, whatever the direction, so the page stays readable.
     private static IOrderedEnumerable<LogEntry> Primary<TKey>(
         IEnumerable<LogEntry> entries, Func<LogEntry, TKey> key, bool descending, IComparer<TKey>? comparer = null) =>
         entries.OrderBy(key, descending, comparer)

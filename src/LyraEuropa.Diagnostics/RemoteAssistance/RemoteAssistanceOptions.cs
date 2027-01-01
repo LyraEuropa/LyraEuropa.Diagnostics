@@ -16,6 +16,14 @@ public sealed class RemoteAssistanceOptions
     /// 8 hours. The user or the assistant can stop it at any time before.</summary>
     public TimeSpan SessionLifetime { get; set; } = TimeSpan.FromMinutes(30);
 
+    /// <summary>How long a running session goes on without a sign of life from its user's browser, signed in as that user:
+    /// 60 seconds by default, 30 seconds to 30 minutes. A closed tab or a sign-out ends the session after that time, and
+    /// the assistant no longer sees the last page. It is counted from the last sign of life, up to a quarter of that time (25
+    /// seconds at most) before the user left or the network was cut, and connecting again takes the browser a few seconds, ten or
+    /// more after several failures: a page load does not end the session, a network cut of about half that time does not
+    /// either, one that comes close to it may.</summary>
+    public TimeSpan UserAbsenceTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
     /// <summary>The window the failed attempts and the generated codes are counted over: 15 minutes by default.</summary>
     public TimeSpan AttemptWindow { get; set; } = TimeSpan.FromMinutes(15);
 

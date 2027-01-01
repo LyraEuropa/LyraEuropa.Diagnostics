@@ -117,6 +117,7 @@
   <data name="InvalidDate" xml:space="preserve"><value>The date is not valid (year-month-day hour:minute, in UTC).</value></data>
   <data name="ServiceFailed" xml:space="preserve"><value>The operation failed: {0}</value></data>
   <data name="FileGone" xml:space="preserve"><value>The file {0} no longer exists.</value></data>
+  <data name="ExportName" xml:space="preserve"><value>logs</value></data>
   <data name="Exported" xml:space="preserve"><value>File handed over: {0}.</value></data>
   <data name="FollowingLive" xml:space="preserve"><value>Following live: the list updates as soon as the files change.</value></data>
   <data name="Loading" xml:space="preserve"><value>Reading the files…</value></data>

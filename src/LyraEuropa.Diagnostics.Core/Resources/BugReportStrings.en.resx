@@ -6,6 +6,7 @@
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="MenuItem" xml:space="preserve"><value>Report a bug</value></data>
   <data name="DialogTitle" xml:space="preserve"><value>Report a bug</value></data>
+  <data name="ScriptUnavailable" xml:space="preserve"><value>A bug cannot be reported from this page: a part of it did not load. Check your connection, reload the page and try again.</value></data>
   <data name="Capturing" xml:space="preserve"><value>Capturing the page…</value></data>
   <data name="ScreenshotLabel" xml:space="preserve"><value>Page screenshot</value></data>
   <data name="ScreenshotAlt" xml:space="preserve"><value>Screenshot of the page when the report was opened</value></data>

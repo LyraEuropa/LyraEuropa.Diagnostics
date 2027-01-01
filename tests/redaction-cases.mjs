@@ -24,7 +24,10 @@ import vm from 'node:vm';
 const LIMIT_MS = 500;
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const script = readFileSync(join(root, 'src/LyraEuropa.Diagnostics.Core/wwwroot/lyra-bug-report.js'), 'utf8');
-const read = name => JSON.parse(readFileSync(join(root, 'tests/LyraEuropa.Diagnostics.Tests', name), 'utf8'));
+// The files write the header and footer lines of their made-up private keys as <<BEGIN ...>> and <<END ...>>, so that no
+// secret scanner takes a sample for a key: the dashes come back here, as RedactionSamples.cs does for the .NET tests.
+const read = name => JSON.parse(readFileSync(join(root, 'tests/LyraEuropa.Diagnostics.Tests', name), 'utf8')
+    .replace(/<<((?:BEGIN|END) [A-Z ]*)>>/g, '-----$1-----'));
 const cases = read('redaction-cases.json');
 const largeTexts = read('redaction-large-texts.json');
 

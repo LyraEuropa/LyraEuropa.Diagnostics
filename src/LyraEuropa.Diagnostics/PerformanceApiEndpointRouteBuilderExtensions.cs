@@ -38,9 +38,7 @@ public static class PerformanceApiEndpointRouteBuilderExtensions
             throw new InvalidOperationException("The performance API needs AddLyraPerformance() in the host's services.");
 
         var group = endpoints.MapGroup(pattern);
-        group.MapGet("/", (Func<HttpContext, Task<IResult>>)PerformanceApiHandlers.Summary).TakesQuery();
-        group.MapGet("/capabilities", (Func<HttpContext, Task<IResult>>)PerformanceApiHandlers.Capabilities).TakesQuery();
-        group.MapGet("/version", (Func<HttpContext, Task<IResult>>)PerformanceApiHandlers.Version).TakesQuery();
+        ApiEndpoints.Map(group, PerformanceApi.Routes);
         group.RequireAuthorization(authorizationPolicy);
         group.DisableCookieRedirect();
         group.DisableHttpMetrics();

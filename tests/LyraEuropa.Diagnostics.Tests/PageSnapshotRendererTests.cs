@@ -403,6 +403,51 @@ public sealed class PageSnapshotRendererTests
         Assert.Contains("<svg><a href=\"#top\">kept</a></svg>", html, StringComparison.Ordinal);
     }
 
+    /// <summary>A name ending with a line feed is not a name: a browser would read it as the name without it.</summary>
+    [Theory]
+    [InlineData("script")]
+    [InlineData("iframe")]
+    [InlineData("base")]
+    [InlineData("meta")]
+    [InlineData("p")]
+    public void AnElementNameEndingWithALineFeed_IsDropped_WithWhatItHolds(string tag)
+    {
+        var html = Render(Element(-1, "body"), Element(0, $"{tag}\n", ("id", "forged")), Text(1, "forged-text"), Element(0, "p"));
+
+        Assert.DoesNotContain("forged", html, StringComparison.Ordinal);
+        Assert.DoesNotContain($"<{tag}\n", html, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("href", "javascript:forged()")]
+    [InlineData("srcdoc", "forged")]
+    [InlineData("http-equiv", "forged")]
+    [InlineData("onclick", "forged()")]
+    [InlineData("value", "forged-password")]
+    public void AnAttributeNameEndingWithALineFeed_IsDropped(string name, string value)
+    {
+        var html = Render(Element(-1, "body"), Element(0, "input", ("type", "password"), ($"{name}\n", value)));
+
+        Assert.DoesNotContain("forged", html, StringComparison.Ordinal);
+        Assert.Contains("<input type=\"password\">", html, StringComparison.Ordinal);
+    }
+
+    /// <summary><c>&lt;html&gt;</c> marked sensitive: everything inside it is, the title and its own attributes included.</summary>
+    [Fact]
+    public void AnHtmlElementMarkedSensitive_MasksTheWholePage()
+    {
+        var snapshot = Snapshot(Element(-1, "body"), Element(0, "p", ("title", "secret-label")), Text(1, "secret-text"),
+            Element(0, "input", ("type", "text"), ("value", "secret-value")));
+        snapshot.Title = "secret-title";
+        snapshot.HtmlAttributes = new Dictionary<string, string> { [RemoteAssistanceDefaults.SensitiveAttribute] = "", ["class"] = "dark", ["data-account"] = "secret-account" };
+
+        var page = PageSnapshotRenderer.Render(snapshot, MaxNodes)!;
+
+        Assert.DoesNotContain("secret-", page.Html, StringComparison.Ordinal);
+        Assert.Equal(PageSnapshotRenderer.Mask, page.Title);
+        Assert.Contains("class=\"dark\"", page.Html, StringComparison.Ordinal);
+    }
+
     private static string Render(params SnapshotNode[] nodes) => PageSnapshotRenderer.Render(Snapshot(nodes), MaxNodes)!.Html;
 
     private static PageSnapshot Snapshot(params SnapshotNode[] nodes) => new() { Nodes = [.. nodes] };

@@ -12,13 +12,14 @@ namespace LyraEuropa.Diagnostics.Logs;
 internal static class LogsCsv
 {
     /// <summary>The column names, invariant: the export is read by tools as much as by people.</summary>
-    private static readonly string[] Header = ["Timestamp", "Level", "Category", "Message", "CorrelationId", "Exception", "File", "Line", "Rule"];
+    private static readonly string[] Header = ["Date", "Level", "Category", "Message", "CorrelationId", "Exception", "File", "Line", "Rule"];
 
     /// <summary>UTF-8 with a byte order mark, so a spreadsheet reads accents right.</summary>
     private static readonly UTF8Encoding Utf8WithBom = new(encoderShouldEmitUTF8Identifier: true);
 
-    /// <summary>Writes the export of <paramref name="rows"/>, in their order, to <paramref name="destination"/>, left open.</summary>
-    public static async Task WriteAsync(IReadOnlyList<LogRow> rows, Stream destination, CancellationToken cancellationToken)
+    /// <summary>Writes the export of <paramref name="rows"/>, in their order, to <paramref name="destination"/>, left open; the dates on the
+    /// clock of <paramref name="zone"/>, the one the file is named with, their offset written.</summary>
+    public static async Task WriteAsync(IReadOnlyList<LogRow> rows, Stream destination, TimeZoneInfo zone, CancellationToken cancellationToken)
     {
         await using var writer = new StreamWriter(destination, Utf8WithBom, bufferSize: 16 * 1024, leaveOpen: true);
         await WriteLineAsync(writer, Header, cancellationToken);
@@ -26,7 +27,7 @@ internal static class LogsCsv
         {
             var entry = row.Entry;
             await WriteLineAsync(writer, [
-                entry.Timestamp.ToString("O", CultureInfo.InvariantCulture),
+                TimeZoneInfo.ConvertTime(entry.Timestamp, zone).ToString("O", CultureInfo.InvariantCulture),
                 entry.Level.ToString(),
                 entry.Category,
                 entry.Message,

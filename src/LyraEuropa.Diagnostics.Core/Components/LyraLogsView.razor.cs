@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using LyraEuropa.Diagnostics.Logs;
 
@@ -71,6 +72,7 @@ public partial class LyraLogsView : IDisposable
     [Inject] private IOptions<LogsOptions> Options { get; set; } = default!;
     [Inject] private IServiceProvider Services { get; set; } = default!;
     [Inject] private IStringLocalizer<LogsStrings> L { get; set; } = default!;
+    [Inject] private ILogger<LyraLogsView> Logger { get; set; } = default!;
 
     private bool Interactive => RendererInfo.IsInteractive;
 
@@ -121,9 +123,9 @@ public partial class LyraLogsView : IDisposable
             if (!token.IsCancellationRequested)
                 Show(files, result);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (token.IsCancellationRequested)
         {
-            // Replaced by a newer read, or the view is gone.
+            Logger.LogDebug(exception, "A journal read was cancelled: replaced by a newer one, or the view is gone");
         }
         catch (Exception exception)
         {
@@ -153,9 +155,9 @@ public partial class LyraLogsView : IDisposable
         {
             await action(_stopped);
         }
-        catch (OperationCanceledException) when (_stopped.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (_stopped.IsCancellationRequested)
         {
-            // The view is gone.
+            Logger.LogDebug(exception, "A journal call was cancelled: the view is gone");
         }
         catch (Exception exception)
         {
@@ -275,9 +277,9 @@ public partial class LyraLogsView : IDisposable
 
     private Task ExportCsvAsync(ILogFileExport export) => GuardAsync(async token =>
     {
-        const string name = "logs.csv";
+        var name = LogExportName.Csv(Options.Value, L["ExportName"], Time);
         await using var content = new MemoryStream();
-        await LogsCsv.WriteAsync(CurrentRows, content, token);
+        await LogsCsv.WriteAsync(CurrentRows, content, Time.LocalTimeZone, token);
         content.Position = 0;
         await export.ExportAsync(name, "text/csv", content, token);
         _message = new ViewMessage(Format("Exported", name), IsError: false);

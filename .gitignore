@@ -20,3 +20,6 @@ coverage/
 
 # Local planning files, never published
 /docs/plans/
+
+# Reports of the duplicated code measure (.jscpd.json)
+.analysis-duplication/

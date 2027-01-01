@@ -199,11 +199,12 @@ public sealed class LyraLogsViewHostTests : IDisposable
 
         Press(view, ExportCsv);
 
-        Eventually(view, () => Assert.Equal("Fichier transmis : logs.csv.", view.Find("p[role=status]").TextContent));
+        Eventually(view, () => Assert.Matches(@"^Fichier transmis : [a-z0-9-]+-journaux-\d{4}-\d{2}-\d{2}-\d{4}\.csv\.$", view.Find("p[role=status]").TextContent));
         var (name, contentType, content) = Assert.Single(export.Exports);
-        Assert.Equal(("logs.csv", "text/csv"), (name, contentType));
+        Assert.EndsWith(".csv", name, StringComparison.Ordinal);
+        Assert.Equal("text/csv", contentType);
         var text = Encoding.UTF8.GetString(content);
-        Assert.StartsWith("﻿\"Timestamp\",\"Level\",\"Category\",\"Message\"", text, StringComparison.Ordinal);
+        Assert.StartsWith("﻿\"Date\",\"Level\",\"Category\",\"Message\"", text, StringComparison.Ordinal);
         Assert.Contains("\"'=cmd|calc\"", text, StringComparison.Ordinal);
         Assert.DoesNotContain("quoted", text, StringComparison.Ordinal);
 

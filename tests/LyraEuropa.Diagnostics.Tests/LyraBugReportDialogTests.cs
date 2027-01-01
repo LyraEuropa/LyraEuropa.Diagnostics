@@ -2,6 +2,7 @@
 using System.Globalization;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using LyraEuropa.Diagnostics.BugReports;
 using LyraEuropa.Diagnostics.Components;
@@ -361,6 +362,136 @@ public sealed class LyraBugReportDialogTests : IDisposable
         await loaded.DisposeAsync();
     }
 
+    /// <summary>A script that does not load (a proxy, a lost network, an old page after a deployment) used to leave a menu
+    /// entry that did nothing and said nothing.</summary>
+    [Fact]
+    public async Task AScriptThatDoesNotLoad_IsLogged_AndToldToTheUser_WhoCanTryAgain()
+    {
+        using var logs = new WarningCapture();
+        var script = new Imports(failures: 2);
+        _context.Services.AddLogging(logging => logging.AddProvider(logs));
+        Miss(script);
+        var cut = Render(speech: false);
+
+        var warning = Assert.Single(logs.Events);
+        Assert.Contains("The bug report script ./_content/LyraEuropa.Diagnostics.Core/lyra-bug-report.js did not load", warning, StringComparison.Ordinal);
+        Assert.Contains("Failed to fetch dynamically imported module", warning, StringComparison.Ordinal);
+        Assert.False(cut.Find("dialog").HasAttribute("open"));
+
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        Assert.True(cut.Find("dialog").HasAttribute("open"));
+        Assert.Contains("A bug cannot be reported from this page", cut.Find("[role=alert]").TextContent, StringComparison.Ordinal);
+        Assert.Empty(cut.FindAll("textarea"));
+        Assert.Equal(2, logs.Events.Count);
+        Assert.Contains(script.Calls, call => call.EndsWith("focus", StringComparison.Ordinal)); // brought into view
+
+        await cut.Find("button").ClickAsync(new());
+        Assert.False(cut.Find("dialog").HasAttribute("open"));
+        Assert.Empty(cut.FindAll("[role=alert]"));
+
+        // The network is back.
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        Assert.Single(cut.FindAll("textarea"));
+        Assert.False(cut.Find("dialog").HasAttribute("open"));
+        Assert.Single(_module.Invocations["showDialog"]);
+        Assert.Equal(2, logs.Events.Count);
+        Assert.Equal(2, script.Failed);
+    }
+
+    private void Miss(Imports imports) =>
+        _context.Services.AddSingleton<IJSRuntime>(new MissingScript(_context.JSInterop.JSRuntime, imports));
+
+    [Fact]
+    public async Task TheMissingScript_LoadedWhileTheUserIsTold_OpensTheRealDialogInstead()
+    {
+        Miss(new Imports(failures: 2));
+        var cut = Render(speech: false);
+
+        await cut.InvokeAsync(Launcher.OpenAsync);
+        await cut.InvokeAsync(Launcher.OpenAsync);
+
+        Assert.False(cut.Find("dialog").HasAttribute("open"));
+        Assert.Single(cut.FindAll("textarea"));
+    }
+
+    [Fact]
+    public async Task AScriptThatLoadsButDoesNotStart_IsLogged_AndTold()
+    {
+        using var logs = new WarningCapture();
+        _context.Services.AddLogging(logging => logging.AddProvider(logs));
+        _module.SetupVoid("install").SetException(new JSException("no MutationObserver"));
+        var cut = Render(speech: false);
+
+        await cut.InvokeAsync(Launcher.OpenAsync);
+
+        Assert.All(logs.Events, warning => Assert.Contains("no MutationObserver", warning, StringComparison.Ordinal));
+        Assert.Equal(2, logs.Events.Count);
+        Assert.True(cut.Find("dialog").HasAttribute("open"));
+    }
+
+    [Fact]
+    public async Task AClickWhileTheScriptLoads_OpensTheDialogOnceItIsThere()
+    {
+        var script = new Imports(failures: 0) { Wait = new TaskCompletionSource() };
+        Miss(script);
+        var cut = Render(speech: false);
+
+        var opening = cut.InvokeAsync(Launcher.OpenAsync);
+        Assert.Empty(cut.FindAll("textarea"));
+        script.Wait.SetResult();
+        await opening;
+
+        Assert.Single(cut.FindAll("textarea"));
+        Assert.Single(script.Calls, "import");
+    }
+
+    [Fact]
+    public async Task ACircuitThatIsGone_LogsNothing()
+    {
+        using var logs = new WarningCapture();
+        _context.Services.AddLogging(logging => logging.AddProvider(logs));
+        Miss(new Imports(failures: int.MaxValue) { Error = new JSDisconnectedException("gone") });
+        var cut = Render(speech: false);
+
+        await cut.InvokeAsync(Launcher.OpenAsync);
+
+        Assert.Empty(logs.Events);
+    }
+
+    /// <summary>A user who leaves the page while the script loads cancels the call: nothing failed for anyone. Once they asked
+    /// for the dialog, the same cancellation is a timeout they are told about, and it is logged.</summary>
+    [Fact]
+    public async Task ACancelledLoad_IsLoggedOnlyWhenTheUserAskedForTheDialog()
+    {
+        using var logs = new WarningCapture();
+        _context.Services.AddLogging(logging => logging.AddProvider(logs));
+        Miss(new Imports(failures: int.MaxValue) { Error = new TaskCanceledException("A task was canceled.") });
+        var cut = Render(speech: false);
+        Assert.Empty(logs.Events);
+
+        await cut.InvokeAsync(Launcher.OpenAsync);
+
+        Assert.Contains("A task was canceled.", Assert.Single(logs.Events), StringComparison.Ordinal);
+        Assert.True(cut.Find("dialog").HasAttribute("open"));
+    }
+
+    [Fact]
+    public async Task ACancelledLoad_TheUserIsWaitingFor_IsLogged()
+    {
+        using var logs = new WarningCapture();
+        _context.Services.AddLogging(logging => logging.AddProvider(logs));
+        var script = new Imports(failures: 1) { Wait = new TaskCompletionSource(), Error = new TaskCanceledException("A task was canceled.") };
+        Miss(script);
+        var cut = Render(speech: false);
+
+        var opening = cut.InvokeAsync(Launcher.OpenAsync);
+        script.Wait.SetResult();
+        await opening;
+
+        Assert.Single(logs.Events);
+        Assert.Single(script.Calls, "import");
+    }
+
     /// <summary>What the user takes out of the description leaves the transcript too, and is not sent.</summary>
     [Fact]
     public async Task WhatIsRemovedFromTheDescription_IsNotSentInTheTranscript()
@@ -542,6 +673,64 @@ public sealed class LyraBugReportDialogTests : IDisposable
 
     private LyraBugReportDialog.Draft SentDraft() =>
         Assert.IsType<LyraBugReportDialog.Draft>(_module.Invocations["submit"].Single().Arguments[2]);
+
+    /// <summary>The script runtime of a page whose module cannot be imported the first times (<paramref name="imports"/>);
+    /// every other call goes to <paramref name="inner"/>.</summary>
+    private sealed class MissingScript(IJSRuntime inner, Imports imports) : IJSRuntime
+    {
+        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        {
+            try
+            {
+                await imports.LetPass(identifier);
+                return await inner.InvokeAsync<TValue>(identifier, args);
+            }
+            catch (JSException)
+            {
+                imports.Failed++;
+                throw;
+            }
+        }
+
+        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            try
+            {
+                await imports.LetPass(identifier);
+                return await inner.InvokeAsync<TValue>(identifier, cancellationToken, args);
+            }
+            catch (JSException)
+            {
+                imports.Failed++;
+                throw;
+            }
+        }
+    }
+
+    /// <summary>The imports of a module, the first <paramref name="failures"/> of which fail, and the calls seen.</summary>
+    private sealed class Imports(int failures)
+    {
+        private int _asked;
+
+        public List<string> Calls { get; } = [];
+
+        public int Failed { get; set; }
+
+        public TaskCompletionSource? Wait { get; init; }
+
+        public Exception Error { get; init; } = new JSException("Failed to fetch dynamically imported module");
+
+        public async Task LetPass(string identifier)
+        {
+            Calls.Add(identifier);
+            if (identifier != "import")
+                return;
+            if (Wait is not null)
+                await Wait.Task;
+            if (_asked++ < failures)
+                throw Error;
+        }
+    }
 
     /// <summary>A script runtime whose calls time out; the module's import too unless <paramref name="loads"/>.</summary>
     private sealed class TimingOutScript(bool loads = false) : IJSRuntime, IJSObjectReference

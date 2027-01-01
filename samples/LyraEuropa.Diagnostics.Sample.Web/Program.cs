@@ -17,9 +17,17 @@ builder.Services.AddAuthorizationBuilder().AddPolicy("Admin", policy => policy.R
 builder.Services.AddLyraPerformance();
 builder.Services.AddLyraLogs();
 builder.Services.AddLyraBugReports();
+builder.Services.AddLyraRemoteAssistance();
 builder.Services.AddSingleton<LyraEuropa.Diagnostics.BugReports.IBugReportStateProvider, SampleState>();
 
 var app = builder.Build();
+
+// "PathBase": "/office" (or --PathBase /office) serves the sample under a base path, as a virtual application does.
+if (builder.Configuration["PathBase"] is { Length: > 0 } pathBase)
+{
+    app.UsePathBase(pathBase);
+    app.UseRouting();
+}
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -27,7 +35,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 
 // A sign-in for the sample only: it trusts the role picked in the form. A real host uses its own identity provider.
-app.MapGet("/signin", (HttpContext context, IAntiforgery antiforgery) => SampleSignIn.Page(antiforgery.GetAndStoreTokens(context)));
+app.MapGet("/signin", (HttpContext context, IAntiforgery antiforgery) => SampleSignIn.Page(context.Request.PathBase, antiforgery.GetAndStoreTokens(context)));
 app.MapPost("/signin", async (HttpContext context, IAntiforgery antiforgery) =>
 {
     if (!await antiforgery.IsRequestValidAsync(context))
@@ -38,12 +46,12 @@ app.MapPost("/signin", async (HttpContext context, IAntiforgery antiforgery) =>
         [new Claim(ClaimTypes.NameIdentifier, role == "Admin" ? "u-0001" : "u-0002"), new Claim(ClaimTypes.Name, role == "Admin" ? "Ada Admin" : "Uma User"), new Claim(ClaimTypes.Role, role)],
         CookieAuthenticationDefaults.AuthenticationScheme);
     await context.SignInAsync(new ClaimsPrincipal(identity));
-    return Results.LocalRedirect("/");
+    return Results.LocalRedirect("~/");
 });
 app.MapPost("/signout", async (HttpContext context) =>
 {
     await context.SignOutAsync();
-    return Results.LocalRedirect("/signin");
+    return Results.LocalRedirect("~/signin");
 });
 
 // A call that fails on purpose, so a report shows a failed call and a server error.
@@ -59,6 +67,7 @@ app.MapLyraLogs().RequireAuthorization("Admin");
 app.MapLyraPerformanceApi("Admin");
 app.MapLyraLogsApi("Admin");
 app.MapLyraBugReports("Admin");
+app.MapLyraRemoteAssistance();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().RequireAuthorization();
 
 app.Run();

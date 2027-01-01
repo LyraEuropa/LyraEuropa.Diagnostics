@@ -41,7 +41,7 @@ internal sealed class ApiHost : IAsyncDisposable
 
     public static async Task<ApiHost> StartAsync(
         string directory, Action<LyraLogsApiOptions>? api = null, Action<WebApplicationBuilder>? configure = null,
-        Action<LogsOptions>? logs = null)
+        Action<LogsOptions>? logs = null, Action<WebApplication>? pipeline = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -63,12 +63,13 @@ internal sealed class ApiHost : IAsyncDisposable
         configure?.Invoke(builder);
         var app = builder.Build();
         app.UseAuthentication();
+        pipeline?.Invoke(app);
         app.UseAuthorization();
         app.MapPost("/signin/{role}", async (HttpContext context, string role) =>
         {
             var identity = new ClaimsIdentity(
                 [new Claim(ClaimTypes.Name, "Ada"), new Claim(ClaimTypes.Role, role)], CookieAuthenticationDefaults.AuthenticationScheme);
-            await context.SignInAsync(new ClaimsPrincipal(identity));
+            await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
         });
         app.MapGet("/orders/{id}", (string id) => Results.Text(id));
         app.MapLyraLogsApi(Policy, configure: api);

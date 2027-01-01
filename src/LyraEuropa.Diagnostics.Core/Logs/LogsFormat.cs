@@ -13,9 +13,9 @@ internal static class LogsFormat
     /// <summary>English for an English UI culture; otherwise French, the neutral resource fallback.</summary>
     public static string Language => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "en" ? "en" : "fr";
 
-    /// <summary>An instant as the page shows it, in UTC, with its milliseconds (format from the resources).</summary>
+    /// <summary>An instant as the page shows it, in UTC and saying so, with its milliseconds (format from the resources).</summary>
     public static string Date(DateTimeOffset date, IStringLocalizer strings) =>
-        date.UtcDateTime.ToString(strings["DateFormat"], CultureInfo.InvariantCulture);
+        $"{date.UtcDateTime.ToString(strings["DateFormat"], CultureInfo.InvariantCulture)} {strings["Utc"]}";
 
     /// <summary>An instant for the <c>datetime</c> attribute: ISO 8601, UTC.</summary>
     public static string Iso(DateTimeOffset date) =>

@@ -66,7 +66,7 @@ internal enum PublishOutcome
 
 /// <summary>
 /// The remote assistance sessions of this application instance, in memory: code generation, entry, the limits on
-/// wrong codes, the stop by either side, the expiry, and the journal of each step. Thread-safe.
+/// wrong codes, the stop by either side, the expiry, the user who left, and the journal of each step. Thread-safe.
 /// <para>
 /// The codes are six digits drawn from a cryptographic generator, compared in constant time against every waiting
 /// code, used once, valid <see cref="RemoteAssistanceOptions.CodeLifetime"/>, accepted only from an assistant of the
@@ -74,11 +74,11 @@ internal enum PublishOutcome
 /// requests to one of them (sticky sessions).
 /// </para>
 /// </summary>
-internal sealed partial class RemoteAssistanceService : IDisposable
+internal sealed class RemoteAssistanceService : IDisposable
 {
     private const string AllViewers = "\0all";
     private const int CodeLength = 6;
-    private static readonly TimeSpan SweepPeriod = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan SweepPeriod = TimeSpan.FromSeconds(5);
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, RemoteAssistanceSession> _sessions = new(StringComparer.Ordinal);
@@ -177,7 +177,7 @@ internal sealed partial class RemoteAssistanceService : IDisposable
                 var match = FindPendingLocked(code);
                 if (match is not null && string.Equals(match.User.Tenant, viewer.Tenant, StringComparison.Ordinal))
                 {
-                    match.Start(viewer, now + _options.SessionLifetime);
+                    match.Start(viewer, now, now + _options.SessionLifetime);
                     entries.Add(Entry(RemoteAssistanceEvent.SessionStarted, now, match, null));
                     result = (RedeemOutcome.Started, match);
                 }
@@ -239,10 +239,15 @@ internal sealed partial class RemoteAssistanceService : IDisposable
             var now = _clock.GetUtcNow();
             ExpireLocked(now, entries);
             var session = FindLocked(sessionId);
-            admission = session is null || !session.User.IsSamePerson(user) ? SnapshotAdmission.NotFound
-                : session.State != RemoteAssistanceState.Active ? SnapshotAdmission.NotActive
-                : session.TryCountSnapshot(now, _options.MaxSnapshotsPerMinute) ? SnapshotAdmission.Admitted
-                : SnapshotAdmission.Throttled;
+            if (session is null || !session.User.IsSamePerson(user))
+                admission = SnapshotAdmission.NotFound;
+            else
+            {
+                session.SeeUser(now);
+                admission = session.State != RemoteAssistanceState.Active ? SnapshotAdmission.NotActive
+                    : session.TryCountSnapshot(now, _options.MaxSnapshotsPerMinute) ? SnapshotAdmission.Admitted
+                    : SnapshotAdmission.Throttled;
+            }
         }
 
         Record(entries);
@@ -275,17 +280,78 @@ internal sealed partial class RemoteAssistanceService : IDisposable
         return outcome;
     }
 
-    /// <summary>The session <paramref name="sessionId"/> when <paramref name="user"/> is its user, else <see langword="null"/>.</summary>
+    /// <summary>
+    /// The page <paramref name="user"/>'s browser sent was refused with <paramref name="statusCode"/>, or its reading failed:
+    /// the assistant is told that what they see is out of date. Logged once, until a page is shown again.
+    /// </summary>
+    public void RefusePage(string sessionId, RemoteAssistanceParticipant user, int statusCode)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        bool first;
+        lock (_gate)
+        {
+            first = FindLocked(sessionId) is { State: RemoteAssistanceState.Active } session
+                && session.User.IsSamePerson(user) && session.RefusePage();
+        }
+
+        if (first)
+            PageRefused(_logger, sessionId, statusCode, null);
+    }
+
+    /// <summary>
+    /// The browser of <paramref name="user"/> does not send the page of the running session <paramref name="sessionId"/>
+    /// for now: the assistant is told, until the next page is shown. <see langword="false"/> when the user has no such
+    /// session.
+    /// </summary>
+    public bool WithholdPage(string sessionId, RemoteAssistanceParticipant user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        var session = FindForUser(sessionId, user);
+        if (session is null)
+            return false;
+        lock (_gate)
+        {
+            if (session.State != RemoteAssistanceState.Active)
+                return false;
+            session.RefusePage();
+            return true;
+        }
+    }
+
+    /// <summary>The session <paramref name="sessionId"/> when <paramref name="user"/> is its user, else <see langword="null"/>.
+    /// Asking for it is a sign of life of the user, who keeps the session running.</summary>
     public RemoteAssistanceSession? FindForUser(string sessionId, RemoteAssistanceParticipant user) =>
-        Find(sessionId, session => session.User.IsSamePerson(user));
+        Find(sessionId, session =>
+        {
+            var theirs = session.User.IsSamePerson(user);
+            if (theirs)
+                session.SeeUser(_clock.GetUtcNow());
+            return theirs;
+        });
 
     /// <summary>The running session <paramref name="sessionId"/> when <paramref name="viewer"/> is its assistant, else
     /// <see langword="null"/>.</summary>
     public RemoteAssistanceSession? FindForViewer(string sessionId, RemoteAssistanceParticipant viewer) =>
         Find(sessionId, session => session.Viewer?.IsSamePerson(viewer) == true);
 
-    /// <summary>Ends the codes and sessions past their lifetime, and journals them. Runs on a timer, outside any
-    /// request: a journal that throws is logged, never thrown, so it cannot bring the process down.</summary>
+    /// <summary>Whether <paramref name="viewer"/> is the assistant of the running session <paramref name="sessionId"/>, and what
+    /// their browser is to receive next (<see cref="RemoteAssistanceSession.NextPage"/>).</summary>
+    public bool TryNextPage(string sessionId, RemoteAssistanceParticipant viewer, long number, int received, out RemotePage? page)
+    {
+        RemotePage? next = null;
+        var found = Find(sessionId, session =>
+        {
+            var theirs = session.Viewer?.IsSamePerson(viewer) == true;
+            if (theirs)
+                next = session.NextPage(number, received);
+            return theirs;
+        });
+        page = next;
+        return found is not null;
+    }
+
+    /// <summary>Ends the codes and sessions past their lifetime and the sessions their user left, and journals them. Runs on
+    /// a timer, outside any request: a journal that throws is logged, never thrown, so it cannot bring the process down.</summary>
     public void Sweep()
     {
         var entries = new List<RemoteAssistanceJournalEntry>();
@@ -359,10 +425,20 @@ internal sealed partial class RemoteAssistanceService : IDisposable
     {
         foreach (var session in _sessions.Values.ToList())
         {
-            var expired = session.State == RemoteAssistanceState.Pending ? now >= session.CodeExpiresAt : now >= session.EndsAt;
-            if (expired)
-                EndLocked(session, RemoteAssistanceJournalEntry.ReasonExpired, now, entries);
+            if (EndOfTime(session, now) is { } reason)
+                EndLocked(session, reason, now, entries);
         }
+    }
+
+    /// <summary>Why <paramref name="session"/> cannot go on at <paramref name="now"/>, <see langword="null"/> when it can. A
+    /// waiting code shows nothing to anyone: only its lifetime ends it, whether its user is there or not.</summary>
+    private string? EndOfTime(RemoteAssistanceSession session, DateTimeOffset now)
+    {
+        if (now >= (session.State == RemoteAssistanceState.Pending ? session.CodeExpiresAt : session.EndsAt))
+            return RemoteAssistanceJournalEntry.ReasonExpired;
+        return session.State == RemoteAssistanceState.Active && now - session.UserSeenAt >= _options.UserAbsenceTimeout
+            ? RemoteAssistanceJournalEntry.ReasonUserLeft
+            : null;
     }
 
     private void EndLocked(RemoteAssistanceSession session, string reason, DateTimeOffset now, List<RemoteAssistanceJournalEntry> entries)
@@ -410,13 +486,18 @@ internal sealed partial class RemoteAssistanceService : IDisposable
             }
             catch (Exception exception)
             {
-                JournalFailed(_logger, exception, entry.Event, entry.SessionId, entry.Reason);
+                JournalFailed(_logger, entry.Event, entry.SessionId, entry.Reason, exception);
             }
         }
     }
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "The remote assistance journal failed to record {Event} of session {SessionId} (reason {Reason}); the entry is lost")]
-    private static partial void JournalFailed(ILogger logger, Exception exception, RemoteAssistanceEvent @event, string? sessionId, string? reason);
+    private static readonly Action<ILogger, RemoteAssistanceEvent, string?, string?, Exception?> JournalFailed =
+        LoggerMessage.Define<RemoteAssistanceEvent, string?, string?>(LogLevel.Error, new EventId(2, nameof(JournalFailed)),
+            "The remote assistance journal failed to record {Event} of session {SessionId} (reason {Reason}); the entry is lost");
+
+    private static readonly Action<ILogger, string, int, Exception?> PageRefused =
+        LoggerMessage.Define<string, int>(LogLevel.Warning, new EventId(3, nameof(PageRefused)),
+            "Remote assistance could not show the page of session {SessionId} (status {StatusCode}): the assistant sees an older one, or none");
 
     private static class JournalReason
     {

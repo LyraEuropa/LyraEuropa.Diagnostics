@@ -16,6 +16,7 @@ internal sealed class RemoteAssistanceOptionsValidator : IValidateOptions<Remote
         var failures = new List<string>();
         Between(failures, nameof(options.CodeLifetime), options.CodeLifetime, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30));
         Between(failures, nameof(options.SessionLifetime), options.SessionLifetime, TimeSpan.FromMinutes(1), TimeSpan.FromHours(8));
+        Between(failures, nameof(options.UserAbsenceTimeout), options.UserAbsenceTimeout, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(30));
         Between(failures, nameof(options.AttemptWindow), options.AttemptWindow, TimeSpan.FromMinutes(1), TimeSpan.FromDays(1));
         Between(failures, nameof(options.MaxFailedAttemptsPerViewer), options.MaxFailedAttemptsPerViewer, 1, 20);
         Between(failures, nameof(options.MaxFailedAttemptsTotal), options.MaxFailedAttemptsTotal, 1, 1000);

@@ -30,16 +30,6 @@ internal static partial class PageSnapshotRenderer
 
     private static readonly HtmlEncoder Encoder = HtmlEncoder.Create(UnicodeRanges.All);
 
-    /// <summary>Elements dropped with everything inside: they run code, embed other documents or change how the
-    /// document is read. <c>noscript</c> too: without scripts its content would show. The SVG animation elements
-    /// too: they set another element's attribute (an address, a value) after every filter ran.</summary>
-    private static readonly HashSet<string> DroppedElements = new(StringComparer.Ordinal)
-    {
-        "script", "noscript", "iframe", "frame", "frameset", "object", "embed", "applet", "base", "meta", "link",
-        "template", "portal", "fencedframe", "animate", "set", "animatemotion", "animatetransform", "animatecolor",
-        "discard",
-    };
-
     /// <summary>The only attributes an element inside <see cref="RemoteAssistanceDefaults.SensitiveAttribute"/> keeps:
     /// presentation, never a label (<c>title</c>, <c>aria-label</c>, <c>alt</c>, <c>placeholder</c>), an address, a
     /// <c>data-*</c> value nor a state (<c>value</c>, <c>checked</c>, <c>selected</c>).</summary>
@@ -49,18 +39,10 @@ internal static partial class PageSnapshotRenderer
         "rowspan", "span", "size", "cols", "rows", "multiple", "aria-hidden", RemoteAssistanceDefaults.SensitiveAttribute,
     };
 
-    /// <summary>The <c>input</c> types that are a choice: their state (<c>checked</c>) is what a secret would tell.</summary>
-    private static readonly HashSet<string> ChoiceInputTypes = new(StringComparer.Ordinal) { "checkbox", "radio" };
-
     /// <summary>The <c>input</c> types that show no typed value.</summary>
     private static readonly HashSet<string> ValuelessInputTypes = new(StringComparer.Ordinal)
     {
         "hidden", "checkbox", "radio", "file", "image",
-    };
-
-    private static readonly HashSet<string> VoidElements = new(StringComparer.Ordinal)
-    {
-        "area", "br", "col", "hr", "img", "input", "source", "track", "wbr",
     };
 
     private static readonly HashSet<string> DroppedAttributes = new(StringComparer.Ordinal)
@@ -72,17 +54,6 @@ internal static partial class PageSnapshotRenderer
     {
         "href", "src", "srcset", "poster", "background", "cite", "data", "xlink:href", "longdesc", "manifest", "icon",
     };
-
-    /// <summary>The <c>autocomplete</c> tokens of the fields whose value is a secret: every password, one-time code and
-    /// card token of the WHATWG autofill list.</summary>
-    private static readonly HashSet<string> SensitiveAutocomplete = new(StringComparer.Ordinal)
-    {
-        "current-password", "new-password", "one-time-code", "cc-name", "cc-given-name", "cc-additional-name",
-        "cc-family-name", "cc-number", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-csc", "cc-type",
-    };
-
-    /// <summary>The ASCII whitespace that separates the <c>autocomplete</c> tokens, as the browser reads them.</summary>
-    private static readonly char[] AsciiWhitespace = [' ', '\t', '\n', '\f', '\r'];
 
     /// <summary>
     /// The document for the assistant, or <see langword="null"/> when the snapshot is malformed (no node, too many, a
@@ -100,11 +71,14 @@ internal static partial class PageSnapshotRenderer
                 return null;
         }
 
-        var tree = new SnapshotTree(nodes);
+        // <html> marked sensitive: the whole page is, its title included.
+        var sensitive = SnapshotRules.IsMarkedSensitive(snapshot.HtmlAttributes);
+        var title = sensitive ? Mask : Clip(snapshot.Title, MaxTitleLength);
+        var tree = new SnapshotTree(nodes, sensitive);
         var html = new StringBuilder();
         html.Append("<!DOCTYPE html><html");
-        AppendAttributes(html, "html", snapshot.HtmlAttributes, masked: false);
-        html.Append("><head><meta charset=\"utf-8\"><title>").Append(Encoder.Encode(Clip(snapshot.Title, MaxTitleLength))).Append("</title>");
+        AppendAttributes(html, "html", snapshot.HtmlAttributes, sensitive);
+        html.Append("><head><meta charset=\"utf-8\"><title>").Append(Encoder.Encode(title)).Append("</title>");
         foreach (var sheet in snapshot.Stylesheets ?? [])
         {
             if (IsHttpOrRooted(sheet))
@@ -118,7 +92,7 @@ internal static partial class PageSnapshotRenderer
         html.Append("</html>");
 
         var url = Clip(PageAddress(snapshot.Url), MaxUrlLength);
-        return new RemotePageView(html.ToString(), url, Clip(snapshot.Title, MaxTitleLength),
+        return new RemotePageView(html.ToString(), url, title,
             Math.Clamp(snapshot.Width, 0, MaxDimension), Math.Clamp(snapshot.Height, 0, MaxDimension),
             Math.Clamp(snapshot.ScrollX, 0, MaxDimension * 10), Math.Clamp(snapshot.ScrollY, 0, MaxDimension * 10));
     }
@@ -174,7 +148,7 @@ internal static partial class PageSnapshotRenderer
             html.Append('<').Append(node.Tag);
             AppendAttributes(html, node.Tag, node.Attributes, tree.Sensitive[index]);
             html.Append('>');
-            if (VoidElements.Contains(node.Tag))
+            if (SnapshotRules.VoidElements.Contains(node.Tag))
                 continue;
             stack.Push((index, true));
             var children = tree.Children[index];
@@ -202,8 +176,8 @@ internal static partial class PageSnapshotRenderer
     {
         if (attributes is null)
             return;
-        var secretValue = tag == "input" && IsSecretField(attributes);
-        var inputType = (Attribute(attributes, "type") ?? string.Empty).ToLowerInvariant();
+        var secretValue = tag == "input" && SnapshotRules.IsSecretField(attributes);
+        var inputType = (SnapshotRules.Attribute(attributes, "type") ?? string.Empty).ToLowerInvariant();
         var hidden = tag == "input" && inputType == "hidden";
         var written = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (rawName, rawValue) in attributes)
@@ -243,28 +217,6 @@ internal static partial class PageSnapshotRenderer
         && !DroppedAttributes.Contains(name)
         && (!masked || SensitivePresentationAttributes.Contains(name));
 
-    /// <summary>A password field, or a field whose <c>autocomplete</c> names a password, a one-time code or a card.</summary>
-    private static bool IsSecretField(Dictionary<string, string> attributes) =>
-        string.Equals(Attribute(attributes, "type"), "password", StringComparison.OrdinalIgnoreCase)
-        || (Attribute(attributes, "autocomplete") ?? string.Empty)
-            .Split(AsciiWhitespace, StringSplitOptions.RemoveEmptyEntries)
-            .Any(token => SensitiveAutocomplete.Contains(token.ToLowerInvariant()));
-
-    /// <summary>A choice whose <c>autocomplete</c> names a secret: anything but a typed field (a <c>select</c>, an
-    /// <c>option</c>), or a radio button or a checkbox. Masked like an element marked sensitive, so neither its state
-    /// nor its option texts are shown.</summary>
-    private static bool IsSecretChoice(string? tag, Dictionary<string, string>? attributes) =>
-        tag is not null && attributes is not null && tag != "textarea"
-        && (tag != "input" || ChoiceInputTypes.Contains((Attribute(attributes, "type") ?? string.Empty).ToLowerInvariant()))
-        && IsSecretField(attributes);
-
-    /// <summary>A <c>textarea</c> whose <c>autocomplete</c> names a secret: its text is the typed value.</summary>
-    private static bool IsSecretTextarea(string? tag, Dictionary<string, string>? attributes) =>
-        tag == "textarea" && attributes is not null && IsSecretField(attributes);
-
-    private static string? Attribute(Dictionary<string, string> attributes, string name) =>
-        attributes.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)).Value?.Trim();
-
     private static bool IsSafeUrlList(string name, string value) => name == "srcset"
         ? value.Split(',').All(candidate => IsSafeUrl(candidate.Trim().Split(' ')[0]))
         : IsSafeUrl(value);
@@ -303,62 +255,10 @@ internal static partial class PageSnapshotRenderer
 
     private static string Clip(string? text, int max) => text is null ? string.Empty : text.Length <= max ? text : text[..max];
 
-    [GeneratedRegex("^[a-z_:][-a-z0-9_:.]*$", RegexOptions.CultureInvariant)]
+    // Ends with \z, never $: $ also matches before a final line feed.
+    [GeneratedRegex(@"^[a-z_:][-a-z0-9_:.]*\z", RegexOptions.CultureInvariant)]
     private static partial Regex AttributeName();
-
-    [GeneratedRegex("^[a-z][a-z0-9-]*$", RegexOptions.CultureInvariant)]
-    private static partial Regex TagName();
 
     [GeneratedRegex(@"url\(|[""'\\]", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex StyleAddress();
-
-    /// <summary>The snapshot's nodes as a tree: children, the nodes dropped, the nodes masked and the nodes whose texts
-    /// are masked, each decided once.</summary>
-    private sealed class SnapshotTree
-    {
-        public SnapshotTree(List<SnapshotNode> nodes)
-        {
-            Nodes = nodes;
-            Children = new List<int>[nodes.Count];
-            Dropped = new bool[nodes.Count];
-            Sensitive = new bool[nodes.Count];
-            MaskedText = new bool[nodes.Count];
-            for (var index = 0; index < nodes.Count; index++)
-            {
-                Children[index] = [];
-                var node = nodes[index];
-                node.Tag = node.Tag?.ToLowerInvariant();
-                var parent = node.Parent;
-                // A parent always comes first, so its own decisions are already made.
-                Dropped[index] = IsDropped(node, parent);
-                Sensitive[index] = (parent >= 0 && Sensitive[parent]) || IsMarkedSensitive(node) || IsSecretChoice(node.Tag, node.Attributes);
-                MaskedText[index] = Sensitive[index] || (parent >= 0 && MaskedText[parent]) || IsSecretTextarea(node.Tag, node.Attributes);
-                if (parent >= 0)
-                    Children[parent].Add(index);
-                else
-                    Roots.Add(index);
-            }
-        }
-
-        public List<SnapshotNode> Nodes { get; }
-
-        public List<int>[] Children { get; }
-
-        public List<int> Roots { get; } = [];
-
-        public bool[] Dropped { get; }
-
-        public bool[] Sensitive { get; }
-
-        /// <summary>The elements whose descendant texts show the mask: the sensitive ones and the secret textareas.</summary>
-        public bool[] MaskedText { get; }
-
-        private static bool IsMarkedSensitive(SnapshotNode node) =>
-            node.Attributes?.Keys.Any(key => string.Equals(key, RemoteAssistanceDefaults.SensitiveAttribute, StringComparison.OrdinalIgnoreCase)) ?? false;
-
-        /// <summary>A node under a dropped node, a text or a void element, or an element whose name is bad or dropped.</summary>
-        private bool IsDropped(SnapshotNode node, int parent) =>
-            (parent >= 0 && (Dropped[parent] || Nodes[parent].Tag is null || VoidElements.Contains(Nodes[parent].Tag!)))
-            || (node.Tag is not null && (!TagName().IsMatch(node.Tag) || DroppedElements.Contains(node.Tag)));
-    }
 }

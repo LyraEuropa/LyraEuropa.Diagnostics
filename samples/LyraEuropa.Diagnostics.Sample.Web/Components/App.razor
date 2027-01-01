@@ -4,12 +4,18 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <base href="/" />
+    <base href="@($"{Context.Request.PathBase}/")" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 <body>
     <Routes @rendermode="InteractiveServer" />
     <script src="_framework/blazor.web.js"></script>
+    <script src="remote-assistance/client.js" defer></script>
 </body>
 </html>
+
+@code {
+    [CascadingParameter]
+    private HttpContext Context { get; set; } = default!;
+}

@@ -48,7 +48,7 @@ internal static class BugReportRedactionPatterns
     /// </summary>
     private const string Escaped = """\\"(?:[^"\\\r\n]|\\+[^"\\\r\n]|(?:\\{4})*\\{3}")*(?:(?:\\{4})*\\")?|\\{3}"(?:[^"\\\r\n]|\\+[^"\\\r\n]|(?:\\{8})*\\{7}")*(?:(?:\\{8})*\\{3}")?""";
 
-    /// <summary>A quoted value that starts a PEM block (<c>'-----BEGIN PRIVATE KEY-----</c>, any type): it runs over its
+    /// <summary>A quoted value that starts a PEM block (<c>'-----BEGIN ...-----</c>, any type): it runs over its
     /// lines up to its <c>-----END ...-----</c> line and the closing quote, with anything glued after it up to a delimiter
     /// (a <c>\n'</c> left by a JSON string), or up to the next <c>-----BEGIN</c> or the end of the text when the block was
     /// cut; each line is read once, as in <see cref="PrivateKey"/>.</summary>
@@ -139,8 +139,8 @@ internal static class BugReportRedactionPatterns
     /// name, <c>"name": value</c>, also inside a JSON string (<c>\"name\": \"value\"</c>, once or twice escaped), the
     /// value is quoted up to its closing quote, or unquoted (a number, <c>true</c>, <c>null</c>) up to the next
     /// <c>,</c>, <c>}</c> or <c>]</c>; written in a CSV field that doubles its quotes (<c>""name"": ""value""</c>), the
-    /// value ends at its closing doubled quote. A quoted value that starts a PEM block (<c>@password='-----BEGIN PRIVATE
-    /// KEY-----</c>) runs over its lines to its <c>-----END ...-----</c> line.
+    /// value ends at its closing doubled quote. A quoted value that starts a PEM block (<c>@password='-----BEGIN
+    /// ...-----</c>) runs over its lines to its <c>-----END ...-----</c> line.
     /// <para>
     /// The name may also follow an <c>\u0026</c>, the <c>&amp;</c> System.Text.Json writes escaped
     /// (<c>?state=1\u0026code=</c>): that escape is read as written (see

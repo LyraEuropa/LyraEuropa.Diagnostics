@@ -10,16 +10,6 @@ internal enum LogsApiTab
     Excluded,
 }
 
-/// <summary>The columns the entries can be ordered by.</summary>
-internal enum LogsApiSort
-{
-    Timestamp,
-    Level,
-    Category,
-    Message,
-    CorrelationId,
-}
-
 /// <summary>
 /// The query of <c>GET {pattern}/entries</c>: what <see cref="ILogJournal"/> searches (file, minimum level, period,
 /// text, order) and what the API narrows further on its result (exact level, category, correlation id and column
@@ -43,8 +33,6 @@ internal sealed class LogsApiQuery
     private LogSeverity? _level;
     private string? _category;
     private string? _correlationId;
-    private LogsApiSort _sort;
-    private bool _descending;
     private IReadOnlyList<Func<LogEntry, bool>> _columns = [];
 
     /// <summary>The page asked for, from 1.</summary>
@@ -62,15 +50,12 @@ internal sealed class LogsApiQuery
     /// <summary>Reads the query; <see cref="ApiParameters.Error"/> says why it is refused.</summary>
     public static LogsApiQuery Read(ApiParameters parameters, LyraLogsApiOptions api, int pageSize, DateTimeOffset now)
     {
-        var sort = parameters.Named<LogsApiSort>("sortBy") ?? LogsApiSort.Timestamp;
         var query = new LogsApiQuery
         {
             _tab = parameters.Named<LogsApiTab>("tab") ?? LogsApiTab.Journal,
             _level = parameters.Named<LogSeverity>("level"),
             _category = parameters.Text("category", MaxTextLength),
             _correlationId = parameters.Text("correlationId", MaxTextLength),
-            _sort = sort,
-            _descending = parameters.Flag("descending") ?? true,
             _columns = LogsApiColumnFilters.Read(parameters),
             Page = parameters.Number("page", 1, int.MaxValue) ?? 1,
             PageSize = parameters.Number("pageSize", 1, api.MaxPageSize) ?? Math.Min(pageSize, api.MaxPageSize),
@@ -82,7 +67,6 @@ internal sealed class LogsApiQuery
     private LogSearch ReadSearch(ApiParameters parameters, int maxPeriodDays, DateTimeOffset now)
     {
         var (from, to) = Period(parameters, maxPeriodDays, now);
-        var journalOrder = _sort is LogsApiSort.Message or LogsApiSort.CorrelationId;
         return new LogSearch
         {
             File = parameters.Text("file", MaxFileNameLength),
@@ -91,9 +75,8 @@ internal sealed class LogsApiQuery
             To = to,
             Text = parameters.Text("text", MaxTextLength),
             AllTabs = true,
-            // The orders the journal knows are its own; the two others are applied to its newest-first result.
-            SortBy = journalOrder ? LogSortField.Timestamp : (LogSortField)(int)_sort,
-            Descending = journalOrder || _descending,
+            SortBy = parameters.Named<LogSortField>("sortBy") ?? LogSortField.Timestamp,
+            Descending = parameters.Flag("descending") ?? true,
         };
     }
 
@@ -119,7 +102,7 @@ internal sealed class LogsApiQuery
     {
         var rows = found.Entries.Where(row => Accepts(row.Entry)).ToList();
         var excludedCount = rows.Count(row => row.Rule is not null);
-        var selected = Order(rows.Where(row => (row.Rule is not null) == (_tab == LogsApiTab.Excluded))).ToList();
+        var selected = rows.Where(row => (row.Rule is not null) == (_tab == LogsApiTab.Excluded)).ToList();
         var skip = (int)Math.Min((long)(Page - 1) * PageSize, selected.Count);
         return new LogsApiPage(
             Tab,
@@ -147,17 +130,4 @@ internal sealed class LogsApiQuery
         && (_category is null || entry.Category?.Contains(_category, StringComparison.OrdinalIgnoreCase) == true)
         && (_correlationId is null || string.Equals(entry.CorrelationId, _correlationId, StringComparison.OrdinalIgnoreCase))
         && _columns.All(column => column(entry));
-
-    // A stable sort: entries with the same text stay in the journal's order, newest first.
-    private IEnumerable<LogRow> Order(IEnumerable<LogRow> rows) => _sort switch
-    {
-        LogsApiSort.Message => ByText(rows, row => row.Entry.Message),
-        LogsApiSort.CorrelationId => ByText(rows, row => row.Entry.CorrelationId ?? ""),
-        _ => rows,
-    };
-
-    private IEnumerable<LogRow> ByText(IEnumerable<LogRow> rows, Func<LogRow, string> key) =>
-        _descending
-            ? rows.OrderByDescending(key, StringComparer.OrdinalIgnoreCase)
-            : rows.OrderBy(key, StringComparer.OrdinalIgnoreCase);
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
+using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
 namespace LyraEuropa.Diagnostics.Components;
@@ -19,6 +20,9 @@ internal sealed class BugReportScript(IJSRuntime js)
     /// <summary>The message of the last script failure, or null.</summary>
     public string? Failure { get; private set; }
 
+    /// <summary>Whether that failure is a call that was cancelled: no answer in time, or a page the user left.</summary>
+    public bool IsCancelled { get; private set; }
+
     /// <summary>Loads the module; false when the browser could not.</summary>
     public async Task<bool> LoadAsync(string path)
     {
@@ -27,18 +31,9 @@ internal sealed class BugReportScript(IJSRuntime js)
             _module = await js.InvokeAsync<IJSObjectReference>("import", path);
             return true;
         }
-        catch (JSException exception)
+        catch (Exception exception) when (IsExpected(exception))
         {
-            Failure = exception.Message;
-            return false;
-        }
-        catch (OperationCanceledException exception)
-        {
-            Failure = exception.Message;
-            return false;
-        }
-        catch (JSDisconnectedException)
-        {
+            Keep(exception);
             return false;
         }
     }
@@ -53,18 +48,9 @@ internal sealed class BugReportScript(IJSRuntime js)
             Failure = null;
             return await _module.InvokeAsync<T>(name, args);
         }
-        catch (JSException exception)
+        catch (Exception exception) when (IsExpected(exception))
         {
-            Failure = exception.Message;
-            return fallback;
-        }
-        catch (OperationCanceledException exception)
-        {
-            Failure = exception.Message;
-            return fallback;
-        }
-        catch (JSDisconnectedException)
-        {
+            Keep(exception);
             return fallback;
         }
     }
@@ -80,20 +66,40 @@ internal sealed class BugReportScript(IJSRuntime js)
             await _module.InvokeVoidAsync(name, args);
             return true;
         }
-        catch (JSException exception)
+        catch (Exception exception) when (IsExpected(exception))
         {
+            Keep(exception);
+            return false;
+        }
+    }
+
+    /// <summary>Gives the focus to <paramref name="element"/>, which Blazor does without the module. Only a help: when the
+    /// browser does not answer, the element stays where it is.</summary>
+    /// <returns>Whether the browser did it.</returns>
+    public static async Task<bool> FocusAsync(ElementReference element)
+    {
+        try
+        {
+            await element.FocusAsync();
+            return true;
+        }
+        catch (Exception exception) when (IsExpected(exception))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether a call failed in one of the ways the class remarks name; anything else is thrown.</summary>
+    private static bool IsExpected(Exception exception) =>
+        exception is JSException or OperationCanceledException or JSDisconnectedException;
+
+    /// <summary>Keeps the reason of an expected failure as <see cref="Failure"/>, except for a circuit that is
+    /// gone.</summary>
+    private void Keep(Exception exception)
+    {
+        if (exception is not JSDisconnectedException)
             Failure = exception.Message;
-            return false;
-        }
-        catch (OperationCanceledException exception)
-        {
-            Failure = exception.Message;
-            return false;
-        }
-        catch (JSDisconnectedException)
-        {
-            return false;
-        }
+        IsCancelled = exception is OperationCanceledException;
     }
 
     /// <summary>Releases the module.</summary>

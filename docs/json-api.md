@@ -18,6 +18,11 @@ app.MapLyraPerformanceApi("Admin");                     // under /api/performanc
 `MapLyraLogsApi(policy, pattern, configure)` and `MapLyraPerformanceApi(policy, pattern)` return the route group.
 They can be mapped with or without the pages.
 
+A UI library that knows this format has the two screens already, and the application then writes no client. This package
+references no such library: `tests/LyraEuropa.Diagnostics.Tests/log-format.json`, a file of calls and answers, locks the
+format, and a reader can test itself on the same file. Blazor Server and .NET MAUI read the same answers
+[inside the process](#inside-the-process).
+
 ## Rules common to every route
 
 - **Authorization**: the policy is a required argument. A caller who is not signed in gets `401`, a signed-in caller
@@ -25,7 +30,8 @@ They can be mapped with or without the pages.
   (.NET 10 and later).
 - **Writes** (`POST`, `PUT`, `DELETE`) need an antiforgery token, checked by the request itself, so the host needs no
   `UseAntiforgery()`. Read it from `GET /api/logs/antiforgery`, send `token` in the header named `headerName`, and send
-  back the cookie that answer set (see "A front end on another address").
+  back the cookie that answer set (see "A front end on another address"). Only a caller whom a
+  [bearer token](#writes-with-a-bearer-token) authenticated needs none.
 - **Bodies** of writes are JSON in UTF-8: `Content-Type: application/json`, with no charset or `charset=utf-8`. Another
   type or charset is `415`. A member the route does not know, or one given twice, is refused.
 - **Query**: a route takes only the parameters listed for it, each once. An unknown name or a repeated one is `400`.
@@ -46,7 +52,7 @@ They can be mapped with or without the pages.
 |---|---|---|
 | `parameter` | 400 | A query parameter is unknown in value, malformed or beyond its bound. |
 | `file` | 400, 404 | A file named with a path (400), or not a log file of the folder (404). |
-| `antiforgery` | 400 | The token or its cookie is missing or not valid. |
+| `antiforgery` | 400 | The token or its cookie is missing or not valid, and no bearer token alone authenticated the caller. |
 | `body` | 400, 415 | The body is not the expected JSON (400) or not declared as JSON (415). |
 | `pattern`, `enabled` | 400 | A rule without a usable pattern, or a switch or an edit without `enabled`. |
 | `categoryMatch` | 400 | A category matching other than `exact` and `contains`. |
@@ -55,9 +61,77 @@ They can be mapped with or without the pages.
 | `rules` | 409, 500 | The stored rules cannot be read (409) or the change was not saved (500, see [Rules](#rules)). |
 | `confirm`, `days` | 400 | A purge without `confirmed: true`, or without a usable number of days. |
 
+## Writes with a bearer token
+
+An antiforgery token protects a caller known by a cookie, which a browser sends for any page. A browser never adds an
+`Authorization` header by itself, so a caller whom a bearer token authenticated needs no antiforgery token. The header
+proves nothing by its presence, since it may be false beside a valid cookie: the API looks at what authenticated the
+request.
+
+| The caller sends | The user comes from | A write without an antiforgery token |
+|---|---|---|
+| a valid bearer token, no cookie nor client certificate | the token | accepted, unless the scheme finds the user without the header too, or throws without it: `400` `antiforgery` |
+| a cookie | the cookie | `400` `antiforgery` |
+| both | the token, the scheme that read it not reading the cookie | accepted |
+| both | the cookie, or a policy that merges both users | `400` `antiforgery` |
+| both | one scheme that reads either of them | `400` `antiforgery` |
+| a cookie and a false token | the cookie | `400` `antiforgery` |
+| a cookie and a false token | nothing, the scheme reads tokens only | `401` |
+| neither | nothing | `401` |
+
+Each scheme that authenticated the request is asked again, on copies of it, and all of this must hold:
+
+- on a copy with everything but the `Authorization: Bearer` header (the other headers, cookies, session, query, `Items`,
+  client certificate, addresses and ports), the same scheme does not authenticate the caller: a handler that a cookie, the
+  session or a client certificate satisfies as well is refused, since nothing tells which one it used;
+- when the request carries a cookie, whatever it is, or a client certificate, the same scheme authenticates the caller on a
+  copy with that header alone, and the user of the request has no claim that this copy does not give.
+
+**With the token alone**, only the first copy is made and the claims are not compared: a handler or a claims transformation may
+read a tenant, the session, the address or another header, and add what it wants to the user.
+
+**Beside a cookie or a client certificate**, the copy with the header alone has no session, no address, no query, no `Items`
+and no other header, such as `X-Tenant`. A handler or a claims transformation that needs one of them there, or that adds to
+the user a claim that does not come from the token or changes each time, needs the antiforgery token for such a write.
+
+While a copy is authenticated, it is also the current request that `IHttpContextAccessor` gives, so a handler or a claims
+transformation that reads a cookie there is seen too. A copy has no `AsyncLocal` value of the host either. The original
+request stays the current one of the host.
+
+This works with the handlers of ASP.NET Core (`AddJwtBearer`, `AddBearerToken`), a policy scheme that forwards to one of them
+and any other handler that reads this header. Whatever is in doubt needs the antiforgery token, a handler or a claims
+transformation that throws on a copy included. The write is then answered `400`, and an exception is logged as a warning under
+the category `LyraEuropa.Diagnostics.Api.BearerCaller`, with the name of the scheme and the type of the exception, never its
+message nor the token. For a write, the events of a handler run again on the copies: beside a cookie or a client certificate,
+once more for `OnTokenValidated` and up to three times more for `OnMessageReceived`; with the token alone, up to twice more
+for `OnMessageReceived` only.
+
+### What stays up to the host
+
+The API judges the request it receives and the user the schemes answer. It does not see what the host does elsewhere.
+
+**Never copy a cookie into the `Authorization` header** before the authentication (a middleware, a reverse proxy): the cookie
+becomes a bearer token, and a browser sends it for any page, so another site can write. A host that needs that copy leaves
+the writes out of it, or protects them itself: a `SameSite=Strict` cookie, or its own antiforgery check.
+
+The cases below do not let another site write: the request also needs a valid bearer token in its header, which a browser
+sends across sites only when the CORS policy of the host allows it. They matter to a host that wants every right that comes
+from a cookie to need the antiforgery token, even beside a valid bearer token.
+
+| What the host does | What happens | What to do |
+|---|---|---|
+| An authorization rule (`AuthorizationHandler`, `RequireAssertion`) reads a cookie of the request and grants the right from it | The user has no such right, so the API does not see it: the write is accepted beside a valid token | Put the right in the user (a claim given by the scheme) instead of reading the cookie in the rule, or do not use the rule for these routes |
+| Something adds an identity from a cookie with the same claims as the token, but another `RoleClaimType` or `NameClaimType` | Claims are compared by type and value, so nothing differs: the write is accepted | Give every identity the same `RoleClaimType` and `NameClaimType`, and name a role by a claim of that type only |
+| A middleware reads a cookie, then removes the `Cookie` header | The API sees a request without a cookie and does not compare the claims: the write is accepted | Leave the `Cookie` header in place |
+| A handler keeps its user in `HttpContext.Items` and answers from there when asked again | The copy without the header still finds the user: a token alone is refused, `400` | Let the handler read the header each time (ASP.NET Core already asks a handler once per request), or send the antiforgery token |
+
 ## A front end on another address
 
-The antiforgery cookie ASP.NET Core sets is `SameSite=Strict`, and the cookie of cookie authentication is
+**With a bearer token** no cookie is needed: the CORS policy of the host names the origin of the front, the `PUT` and
+`DELETE` methods, and the headers `Authorization`, `Content-Type` and `RequestVerificationToken` (sent by a client that asks
+for the antiforgery token before each write, whether it is needed or not). It allows no credentials.
+
+**With cookies**: the antiforgery cookie ASP.NET Core sets is `SameSite=Strict`, and the cookie of cookie authentication is
 `SameSite=Lax` by default: a browser sends them for pages of the same site only (same scheme and registrable domain,
 whatever the host name or the port).
 
@@ -68,6 +142,32 @@ whatever the host name or the port).
   same site (a reverse proxy, or the front's own server calling the API). A host that accepts the exposure may instead
   set `SameSite=None` and `Secure` on both cookies (`AddAntiforgery(o => ...)` and `AddCookie(o => ...)`); a browser
   that blocks third-party cookies still withholds them.
+
+## Inside the process
+
+A Blazor Server or .NET MAUI application holds the logs itself. `LyraInProcessApi.CreateClient(services)`, of the Core
+package (namespace `LyraEuropa.Diagnostics.Api`), gives an `HttpClient` that the services of the process answer: the same
+addresses under `logs/` and `performance`, the same shapes, no network and no route to map.
+
+```csharp
+using LyraEuropa.Diagnostics.Api;
+
+using var client = LyraInProcessApi.CreateClient(services);
+var page = await client.GetFromJsonAsync<JsonElement>("logs/entries?minLevel=Error");
+```
+
+- It **knows no user and checks no right**: it answers whoever holds the client, reads and writes alike. Only the
+  authorization of the page that uses it protects the logs. In Blazor that takes a router that renders its pages with
+  `AuthorizeRouteView`: with a plain `RouteView`, `[Authorize]` is not applied to a navigation inside the application, and
+  an ordinary user who follows a link to the page reads the logs.
+- `GET logs/antiforgery` answers `null` for both members, and the writes ask for no token.
+- The logs need `AddLyraLogs()` or `AddLyraLogJournal()`, the figures `AddLyraPerformance()` or
+  `AddLyraPerformanceCollector()`; the addresses of what is not registered answer `404`, and with neither the creation of the
+  client throws.
+- The [options](#logs-options) are those of the API: the `LyraLogs:Api` section, then
+  `CreateClient(services, options => ...)`.
+- A refusal has the same `title`, `status`, `detail` and `code`, without `type`. An exception of a service reaches the caller
+  as it is, where a host would answer `500`.
 
 ## Logs: options
 

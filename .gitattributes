@@ -1,3 +1,9 @@
 * text=auto eol=lf
 
 docs/third-party-licenses/** -text
+
+# The tooling of the maintainers' own workstation, not part of the public source tree (git archive leaves it out).
+/.githooks export-ignore
+/.jscpd.json export-ignore
+/scripts/ylaunch-core.ps1 export-ignore
+/ylaunch.ps1 export-ignore

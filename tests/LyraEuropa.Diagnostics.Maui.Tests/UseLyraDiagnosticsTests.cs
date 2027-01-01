@@ -6,6 +6,7 @@ using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Maui.Hosting;
+using LyraEuropa.Diagnostics.Api;
 using LyraEuropa.Diagnostics.Logs;
 using LyraEuropa.Diagnostics.Maui;
 
@@ -67,6 +68,21 @@ public sealed class UseLyraDiagnosticsTests : IDisposable
         // The package's own texts are internal; resolving a localizer proves the factory and its ILoggerFactory exist.
         Assert.NotNull(services.GetRequiredService<IStringLocalizer<UseLyraDiagnosticsTests>>());
         Assert.Contains(services.GetServices<ILoggerProvider>(), provider => provider.GetType().Name == "FileLoggerProvider");
+    }
+
+    [Fact]
+    public async Task ItsLogsAndFigures_AreReadInTheProcess_WithNothingElseToRegister()
+    {
+        var app = Build(options => options.LogDirectory = _folder);
+        Directory.CreateDirectory(_folder);
+        await File.WriteAllTextAsync(Path.Combine(_folder, "zz-crash.log"), "2026-01-31 10:00:00 [ERR] zz crash\n", TestContext.Current.CancellationToken);
+        app.GetRequiredService<RequestPerformanceRecorder>().RecordOperation("Open file", TimeSpan.FromMilliseconds(30));
+        await using var scope = app.CreateAsyncScope();
+        using var client = LyraInProcessApi.CreateClient(scope.ServiceProvider);
+
+        Assert.Contains("zz-crash.log", await client.GetStringAsync("logs/files", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Contains("zz crash", await client.GetStringAsync("logs/entries", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Contains("Open file", await client.GetStringAsync("performance", TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
     [Fact]

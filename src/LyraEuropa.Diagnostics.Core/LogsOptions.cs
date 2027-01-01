@@ -54,6 +54,10 @@ public sealed class LogsOptions
     /// </summary>
     public string RulesFile { get; set; } = DefaultRulesFile;
 
+    /// <summary>The name of the site, which starts the name of an exported file (<c>shop-logs-2026-01-31-1405.csv</c>):
+    /// empty by default, the application's own assembly name.</summary>
+    public string SiteName { get; set; } = "";
+
     /// <summary>How many entries a page lists: 50 by default, from 1 to <see cref="MaxPageSize"/>.</summary>
     public int PageSize { get; set; } = 50;
 

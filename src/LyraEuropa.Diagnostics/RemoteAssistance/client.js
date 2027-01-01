@@ -2,13 +2,20 @@
 // The user's side of remote assistance. LyraRemoteAssistance.start() (or a click on an element marked
 // data-lyra-remote-assistance-start) asks the server for a six-digit code and shows it in a banner: giving it to an
 // assistant is the user's consent. Once the assistant entered it, the banner says who is watching, and the page is
-// sent, read-only, at every change until the user (banner button), the assistant or the expiry stops it. The banner
-// never leaves the screen while the page is sent. Sensitive values never leave the browser: password, one-time-code
-// and card fields, hidden fields, card choices (a select and its options, an option, a radio button or a checkbox whose
-// autocomplete names a card or another secret: no state, no option text), and everything inside an element marked
-// data-lyra-sensitive (texts, values, labels, addresses, data attributes, checked and selected states, inline style
-// declarations that may carry an address) are masked or left out here, and the server does it again. The page's
-// address is sent without its query, fragment or credentials.
+// sent, read-only, at every change until the user (banner button), the assistant or the expiry stops it. Just before each
+// page is sent, the banner's button must be on top of the page and usable: the banner is brought back over a modal
+// dialog, a popover or an element in full screen, and must still be there two frames later; while it is not, no page is
+// sent and the assistant is told. A page that could not be sent, a lost connection and a stop the server did not confirm
+// are said in the banner, written to the console and tried again. The stop is done as soon as the button is pressed. The
+// server ends the session of a user who gives no more sign of life (a closed tab, a sign-out): the script answers its pings.
+// Sensitive values never leave the browser: password, one-time-code and card fields, hidden fields, card choices (a
+// select and its options, an option, a radio button or a checkbox whose autocomplete names a card or another secret: no
+// state, no option text), and everything inside an element marked data-lyra-sensitive, <html> included (texts, values,
+// labels, addresses, data attributes, checked and selected states, inline style declarations that may carry an address)
+// are masked or left out here, and the server does it again. A field that was a password field, or hid its text by its
+// style, stays masked once a button shows it: only this script knows it, not the server. The page's address is sent
+// without its query, fragment or credentials.
+// The server sends texts.js, banner.js, memory.js, patience.js and this file as one script, inside one block.
 (() => {
     'use strict';
 
@@ -75,10 +82,12 @@
     }
 
     // The nodes of root as a flat list, each naming its parent by index (always an earlier node): the format the
-    // server renders from. Scripts, frames and the banner are left out; sensitive texts and values are masked.
-    function serializeNodes(root, baseUri) {
+    // server renders from. Scripts, frames and the banner are left out; sensitive texts and values are masked: all of them
+    // when rootSensitive, and the value of every field hidesItsText() names.
+    function serializeNodes(root, baseUri, hidesItsText = () => false, rootSensitive = false) {
+        const isMasked = field => isSecretField(field) || hidesItsText(field);
         const nodes = [];
-        const stack = [[root, -1, false]];
+        const stack = [[root, -1, rootSensitive]];
         while (stack.length > 0) {
             const [node, parent, sensitiveParent] = stack.pop();
             if (node.nodeType === 3) {
@@ -113,7 +122,7 @@
                 } else if (!VALUELESS_TYPES.has(type)) {
                     // Inside a sensitive element the mask shows even on an empty field: emptiness is not told either.
                     const value = String(node.value || '');
-                    attributes.value = sensitive || (value && isSecretField(node)) ? MASK : value;
+                    attributes.value = sensitive || (value && isMasked(node)) ? MASK : value;
                 }
             }
             if (tag === 'OPTION' && node.selected && !sensitive) {
@@ -123,7 +132,7 @@
             nodes.push({ p: parent, t: tag.toLowerCase(), a: attributes });
             if (tag === 'TEXTAREA') {
                 const value = String(node.value || '');
-                nodes.push({ p: index, x: sensitive || (value && isSecretField(node)) ? MASK : value });
+                nodes.push({ p: index, x: sensitive || (value && isMasked(node)) ? MASK : value });
                 continue;
             }
             for (let child = node.childNodes.length - 1; child >= 0; child--) {
@@ -132,80 +141,151 @@
         }
         return nodes;
     }
+
+    // The attributes of <html>; only the presentation ones when it is marked sensitive.
+    function rootAttributes(root) {
+        const sensitive = root.hasAttribute(SENSITIVE_ATTRIBUTE);
+        const attributes = {};
+        for (const { name, value } of Array.from(root.attributes)) {
+            if (!sensitive || SENSITIVE_PRESENTATION.has(name)) {
+                attributes[name] = sensitive && name === 'style' ? styleWithoutAddresses(value) : value;
+            }
+        }
+        return attributes;
+    }
     // </serializer>
 
     const script = document.currentScript;
     const base = (script && script.src ? script.src : '').replace(/\/client\.js([?#].*)?$/, '');
-    const STORAGE = 'lyra-remote-assistance-session';
-    const english = String(document.documentElement.lang || '').toLowerCase().startsWith('en');
-    const T = english ? {
-        code: 'Your assistance code: {0} (valid until {1}). Give it only to the person assisting you.',
-        waiting: 'An assistance code is waiting to be entered.',
-        watched: '{0} sees this page, read-only.',
-        cancel: 'Cancel',
-        stop: 'Stop the assistance',
-        close: 'Close',
-        ended: 'The assistance is over.',
-        tooMany: 'Too many codes generated: try again later.',
-        failed: 'No assistance code could be generated.',
-    } : {
-        code: "Votre code d'assistance : {0} (valable jusqu'à {1}). Ne le donnez qu'à la personne qui vous assiste.",
-        waiting: "Un code d'assistance attend d'être saisi.",
-        watched: '{0} voit cette page, en lecture seule.',
-        cancel: 'Annuler',
-        stop: "Arrêter l'assistance",
-        close: 'Fermer',
-        ended: "L'assistance est terminée.",
-        tooMany: 'Trop de codes générés : réessayez plus tard.',
-        failed: "Aucun code d'assistance n'a pu être généré.",
-    };
+    // The server ends the session of a user who left a few seconds late.
+    const ABSENCE_MARGIN = 15000;
+    // How long a code, a stop or the state of the session may stay without an answer.
+    const ANSWER_TIMEOUT = 10000;
+    // What is sent instead of the page while the user cannot use the banner's button: nothing but that fact.
+    const WITHHELD = 'withheld';
+    const T = assistanceTexts(String(document.documentElement.lang || '').toLowerCase().startsWith('en'));
     let sessionId = null;
+    let code = null;
+    let starting = null;
+    // Whether the user still wants the code being asked for: they may stop before it is there. Their last word counts.
+    let wanted = false;
+    let stopping = false;
+    let stopFailures = 0;
+    let stopTimer = 0;
     let events = null;
-    let observer = null;
+    let streamFailures = 0;
+    let reconnectTimer = 0;
+    let stateTimer = 0;
+    let streaming = false;
+    let unheard = 0;
+    let refusedSince = 0;
+    // How long the server lets the session outlive its user, in milliseconds; 0 when it did not say.
+    let absence = 0;
     let timer = 0;
+    let sending = null;
+    let changedWhileSending = false;
+    let sendFailures = 0;
     let lastSent = '';
-    let shown = null;
+    let covered = false;
+    const problems = new Map();
+    const banner = createAssistanceBanner(BANNER_ID, schedule);
+    const memory = createAssistanceMemory();
+    const patience = createSendPatience();
 
-    function format(text, ...values) {
-        return values.reduce((result, value, index) => result.replace(`{${index}}`, value), text);
-    }
-
-    function post(path, body) {
+    // A redirect (to a sign-in page) is never followed, its page would read as a success: the answer has the status 0.
+    function post(path, options = {}) {
         const headers = { 'X-Lyra-Remote-Assistance': '1' };
-        if (body) {
+        if (options.body) {
             headers['Content-Type'] = 'application/json';
         }
-        return fetch(`${base}${path}`, { method: 'POST', credentials: 'same-origin', headers, body });
+        return fetch(`${base}${path}`, { method: 'POST', credentials: 'same-origin', redirect: 'manual', headers, ...options });
     }
 
-    function removeBanner() {
-        shown = null;
-        const banner = document.getElementById(BANNER_ID);
-        if (banner) {
-            banner.remove();
+    // Runs work with a signal that gives up after ANSWER_TIMEOUT, the reading of the answer included.
+    async function answered(work) {
+        const request = new AbortController();
+        const timeout = setTimeout(() => request.abort(new DOMException('No answer in time.', 'TimeoutError')), ANSWER_TIMEOUT);
+        try {
+            return await work(request.signal);
+        } finally {
+            clearTimeout(timeout);
         }
     }
 
-    // A full frame and a solid background, set through the style object so a host's content security policy cannot
-    // hide it; the host may restyle it with #lyra-remote-assistance-banner.
-    function showBanner(message, action, onAction) {
-        removeBanner();
-        shown = { message, action, onAction };
-        const banner = document.createElement('div');
-        banner.id = BANNER_ID;
-        banner.setAttribute('role', 'status');
-        banner.setAttribute('aria-live', 'polite');
-        banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;display:flex;flex-wrap:wrap;'
-            + 'gap:1rem;align-items:center;justify-content:center;padding:.5rem 1rem;box-sizing:border-box;'
-            + 'background:#fff4ce;color:#1f1f1f;border:2px solid #8a6d00;font:inherit;';
-        const text = document.createElement('span');
-        text.textContent = message;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = action;
-        button.addEventListener('click', onAction);
-        banner.append(text, button);
-        document.body.append(banner);
+    // Takes note of an answer that refuses the user, signed out, and gives what the console says of any.
+    function note(response) {
+        const redirected = response.type === 'opaqueredirect';
+        refusedSince = redirected || response.status === 401 || response.status === 403 ? refusedSince || Date.now() : 0;
+        return redirected ? 'redirected, signed out?' : `answer ${response.status}`;
+    }
+
+    // Asks the server for what has no answer but its status: 0 without one, and what the console says of it.
+    async function ask(action, session, options = {}) {
+        try {
+            const response = await answered(signal => post(sessionPath(action, session), { signal, ...options }));
+            return { status: response.status, cause: note(response) };
+        } catch (error) {
+            return { status: 0, cause: error.name };
+        }
+    }
+
+    // The stop goes on when the page is left before its answer.
+    const askStop = session => ask('stop', session, { keepalive: true });
+
+    // Whether the user has been signed out for longer than the server lets a session outlive them: it is over, and no
+    // answer can say so any more, since the server tells a signed-out user nothing.
+    function isLeftBehind() {
+        return refusedSince > 0 && absence > 0 && Date.now() - refusedSince > absence + ABSENCE_MARGIN;
+    }
+
+    function sessionPath(action, session = sessionId) {
+        return `/sessions/${encodeURIComponent(session)}/${action}`;
+    }
+
+    // <fields that hide their text>
+    // The fields that are or have been password fields, or that hide or have hidden their text by their style: a "show
+    // password" button makes an ordinary field of them without erasing it. Watched from the load of this script on.
+    const hidingFields = new WeakSet();
+
+    function hidesItsText(field) {
+        if (!hidingFields.has(field) && (String(field.type || '').toLowerCase() === 'password'
+            || (getComputedStyle(field).getPropertyValue('-webkit-text-security') || 'none') !== 'none')) {
+            hidingFields.add(field);
+        }
+        return hidingFields.has(field);
+    }
+
+    // Before the page handles the press, which may be on the button that shows a field.
+    for (const name of ['pointerdown', 'click']) {
+        window.addEventListener(name, () => document.querySelectorAll('input, textarea').forEach(hidesItsText), true);
+    }
+    new MutationObserver(records => {
+        for (const record of records) {
+            if (String(record.oldValue).toLowerCase() === 'password') {
+                hidingFields.add(record.target);
+            }
+        }
+    }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true });
+    // </fields that hide their text>
+
+    function tellProblems() {
+        banner.tell(Array.from(problems.values(), ({ text }) => text).filter(Boolean).join(' '));
+    }
+
+    // Says a failure in the banner, and writes it to the console once: detail names the cause, never the page's content.
+    function report(kind, text, detail) {
+        const known = problems.get(kind);
+        if (!known || known.detail !== detail) {
+            console.error(`Remote assistance: ${detail}`);
+        }
+        problems.set(kind, { text, detail });
+        tellProblems();
+    }
+
+    function solved(kind) {
+        if (problems.delete(kind)) {
+            tellProblems();
+        }
     }
 
     function styles() {
@@ -223,61 +303,114 @@
     }
 
     function snapshot() {
-        const htmlAttributes = {};
-        for (const attribute of Array.from(document.documentElement.attributes)) {
-            htmlAttributes[attribute.name] = attribute.value;
-        }
+        const root = document.documentElement;
+        const sensitive = root.hasAttribute(SENSITIVE_ATTRIBUTE);
         return {
             url: pageAddress(location.href),
-            title: document.title,
+            title: sensitive ? MASK : document.title,
             width: window.innerWidth,
             height: window.innerHeight,
             scrollX: Math.round(window.scrollX),
             scrollY: Math.round(window.scrollY),
-            htmlAttributes,
+            htmlAttributes: rootAttributes(root),
             ...styles(),
-            nodes: serializeNodes(document.body, document.baseURI),
+            nodes: serializeNodes(document.body, document.baseURI, hidesItsText, sensitive),
         };
     }
 
-    async function send() {
-        timer = 0;
-        if (!observer || !sessionId) {
+    // No page is sent while the user cannot press the banner's button: the server is told that instead, once, and the page
+    // is sent again as soon as they can. The answer may take a few frames: until then this turn keeps the timer, and it is
+    // dropped when the timer was cleared or set again meanwhile.
+    function send() {
+        const turn = timer;
+        banner.confirm(usable => {
+            if (turn === timer) {
+                timer = 0;
+                covered = !usable;
+                sendPage();
+            }
+        });
+    }
+
+    // One request at a time: an older page can never arrive after a newer one.
+    async function sendPage() {
+        if (!streaming || memory.isStopped(sessionId)) {
             return;
         }
-        // A page that rebuilds its body (an enhanced navigation, a framework re-render) may drop the banner: it comes
-        // back before anything is sent, so the page is never sent while the banner is off screen.
-        if (shown && !document.getElementById(BANNER_ID)) {
-            const { message, action, onAction } = shown;
-            showBanner(message, action, onAction);
+        if (covered) {
+            report('banner', T.covered, 'the page is not sent, it hides the banner or its button');
+        } else {
+            solved('banner');
         }
-        const body = JSON.stringify(snapshot());
-        if (body === lastSent) {
+        if (sending && covered && lastSent !== WITHHELD) {
+            sending.abort(); // the banner says that the page is not sent: the one on its way is not either
+            sending = null;
+        }
+        if (sending) {
+            changedWhileSending = true;
             return;
         }
-        lastSent = body;
-        const response = await post(`/sessions/${encodeURIComponent(sessionId)}/snapshot`, body);
-        if (response.status === 404) {
+        const request = new AbortController();
+        const wait = patience.watch(request);
+        sending = request;
+        changedWhileSending = false;
+        let status = 0;
+        let cause = '';
+        try {
+            const body = covered ? WITHHELD : JSON.stringify(snapshot());
+            if (body === lastSent) {
+                sending = null;
+                return;
+            }
+            lastSent = body;
+            const response = covered
+                ? await post(sessionPath(WITHHELD), { signal: request.signal })
+                : await post(sessionPath('snapshot'), { body, signal: request.signal });
+            status = response.status;
+            cause = note(response);
+        } catch (error) {
+            cause = error.name;
+        } finally {
+            wait.over();
+        }
+        if (sending !== request) {
+            return; // stopped, over, covered or replaced meanwhile
+        }
+        sending = null;
+        if (status === 204) {
+            sendFailures = 0;
+            solved('page');
+            if (lastSent !== WITHHELD) {
+                wait.arrived();
+            }
+            if (changedWhileSending) {
+                schedule();
+            }
+        } else if (status === 404 || isLeftBehind()) {
             end(T.ended);
-        } else if (response.status === 429) {
-            // Too many pages within the minute: this one was not shown, so it is sent again a little later.
-            lastSent = '';
-            setTimeout(schedule, 1000);
+        } else {
+            // The page is sent again, except the same one the server refuses for what it is (too large, malformed): that
+            // one waits for a change. Nothing else is sent before the delay.
+            if (status !== 413 && status !== 400) {
+                lastSent = '';
+            }
+            report('page', status === 413 ? T.pageTooLarge : T.pageNotSent, `the page was not sent (${cause})`);
+            clearTimeout(timer);
+            timer = setTimeout(send, assistanceRetryDelay(++sendFailures));
         }
     }
 
     function schedule() {
-        if (!timer) {
+        if (sessionId && !timer) {
             timer = setTimeout(send, 300);
         }
     }
 
     function startStreaming() {
-        if (observer) {
+        if (streaming) {
             return;
         }
-        observer = new MutationObserver(schedule);
-        observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+        streaming = true;
         for (const name of ['input', 'change', 'scroll', 'resize']) {
             window.addEventListener(name, schedule, true);
         }
@@ -285,77 +418,255 @@
     }
 
     function stopStreaming() {
-        if (observer) {
-            observer.disconnect();
-            observer = null;
-        }
+        streaming = false;
         for (const name of ['input', 'change', 'scroll', 'resize']) {
             window.removeEventListener(name, schedule, true);
         }
         clearTimeout(timer);
         timer = 0;
+        if (sending) {
+            sending.abort();
+            sending = null;
+        }
         lastSent = '';
+        sendFailures = 0;
+        solved('page');
+        solved('banner');
+        solved('presence');
     }
 
-    function end(message) {
-        stopStreaming();
+    function open(session) {
+        sessionId = session;
+        banner.watch();
+    }
+
+    function closeEvents() {
+        clearTimeout(reconnectTimer);
+        clearTimeout(stateTimer);
         if (events) {
             events.close();
             events = null;
         }
+    }
+
+    // This page lets the session go: nothing more is sent, asked or tried again. What the tab keeps of it stays.
+    function release() {
+        stopStreaming();
+        closeEvents();
+        clearTimeout(stopTimer);
+        banner.unwatch();
         sessionId = null;
-        sessionStorage.removeItem(STORAGE);
+        code = null;
+        stopping = false;
+        stopFailures = 0;
+        streamFailures = 0;
+        unheard = 0;
+        refusedSince = 0;
+        problems.clear();
+        tellProblems();
+    }
+
+    function end(message) {
+        release();
+        memory.forget();
         if (message) {
-            showBanner(message, T.close, removeBanner);
+            banner.show(message, T.close, banner.hide);
         } else {
-            removeBanner();
+            banner.hide();
         }
     }
 
-    function onStatus(status, code) {
-        if (status.state === 'active') {
-            showBanner(format(T.watched, status.viewerName), T.stop, stop);
-            startStreaming();
-        } else if (status.state === 'pending') {
-            const until = new Date(status.expiresAt).toLocaleTimeString();
-            showBanner(code ? format(T.code, `${code.slice(0, 3)} ${code.slice(3)}`, until) : T.waiting, T.cancel, stop);
-        } else {
+    function onStatus(status) {
+        if (status.state === 'ended') {
             end(T.ended);
+        } else if (stopping) {
+            return; // the user stopped it: the page is not sent again, whatever the server still says
+        } else if (status.state === 'active') {
+            banner.show(formatAssistanceText(T.watched, status.viewerName), T.stop, stop, true);
+            startStreaming();
+        } else {
+            const until = new Date(status.expiresAt).toLocaleTimeString();
+            banner.show(code ? formatAssistanceText(T.code, `${code.slice(0, 3)} ${code.slice(3)}`, until) : T.waiting, T.cancel, stop, true);
         }
     }
 
-    function listen(code) {
-        events = new EventSource(`${base}/sessions/${encodeURIComponent(sessionId)}/user-events`);
-        events.addEventListener('status', event => onStatus(JSON.parse(event.data), code));
-        events.onerror = () => {
-            if (events && events.readyState === EventSource.CLOSED) {
-                end(sessionId ? T.ended : null);
+    // The server gives the state as soon as the stream opens; a stream that stays silent is given up, and told.
+    function expectState(source) {
+        clearTimeout(stateTimer);
+        stateTimer = setTimeout(() => {
+            source.close();
+            streamFailures++;
+            checkSession();
+        }, ANSWER_TIMEOUT);
+    }
+
+    function listen() {
+        closeEvents();
+        const source = new EventSource(`${base}${sessionPath('user-events')}`);
+        events = source;
+        expectState(source);
+        source.addEventListener('status', event => {
+            if (source === events) {
+                clearTimeout(stateTimer);
+                streamFailures = 0;
+                solved('connection');
+                onStatus(JSON.parse(event.data));
+            }
+        });
+        source.addEventListener('ping', () => {
+            if (source === events) {
+                sayPresent();
+            }
+        });
+        source.onerror = () => {
+            if (source !== events) {
+                return;
+            }
+            streamFailures++;
+            if (source.readyState === EventSource.CLOSED) {
+                clearTimeout(stateTimer);
+                checkSession();
+                return;
+            }
+            // The browser is connecting again by itself; a single cut, a proxy's for example, is not told.
+            expectState(source);
+            if (streamFailures > 1) {
+                report('connection', T.disconnected, 'the session state is not received');
             }
         };
     }
 
-    async function start() {
-        if (sessionId) {
-            end(null);
+    // The user is still there and signed in, which the open stream does not prove: it outlives a sign-out and a lost network.
+    // Asked by the server, not by a timer, which the browser slows down in a tab in the background. Not said once the user
+    // stopped: the server ends the session by itself when it could not be told. A single failure is not told.
+    async function sayPresent() {
+        const session = sessionId;
+        if (!streaming || memory.isStopped(session)) {
+            return;
         }
-        const response = await post('/codes');
-        if (!response.ok) {
-            showBanner(response.status === 429 ? T.tooMany : T.failed, T.close, removeBanner);
-            return null;
+        const { status, cause } = await ask('present', session);
+        if (session !== sessionId || !streaming) {
+            return;
         }
-        const issued = await response.json();
-        sessionId = issued.sessionId;
-        sessionStorage.setItem(STORAGE, sessionId);
-        listen(issued.code);
-        return issued.code;
+        if (status === 204) {
+            unheard = 0;
+            solved('presence');
+        } else if (status === 404 || isLeftBehind()) {
+            end(T.ended);
+        } else if (++unheard > 1) {
+            report('presence', problems.has('connection') ? '' : T.disconnected, `the server does not hear from this page (${cause})`);
+        }
     }
 
-    async function stop() {
-        const stopping = sessionId;
-        if (stopping) {
-            await post(`/sessions/${encodeURIComponent(stopping)}/stop`);
+    // The browser gave the stream up without saying why: only a 404 means that the session is over.
+    async function checkSession() {
+        const source = events;
+        let cause = '';
+        try {
+            const response = await answered(signal => fetch(`${base}${sessionPath('user-events')}`,
+                { credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal }));
+            cause = note(response);
+            if (response.body) {
+                await response.body.cancel();
+            }
+            if (source === events && (response.status === 404 || isLeftBehind())) {
+                end(T.ended);
+            }
+        } catch (error) {
+            cause = error.name;
         }
-        end(T.ended);
+        if (events && source === events) {
+            report('connection', T.disconnected, `the session state is not received (${cause})`);
+            reconnectTimer = setTimeout(listen, assistanceRetryDelay(streamFailures));
+        }
+    }
+
+    // The previous session, if any, goes on until the server gave a new code: only then is it over for the server too.
+    async function issue() {
+        let text = T.failed;
+        let cause;
+        try {
+            const { response, issued } = await answered(async signal => {
+                const answer = await post('/codes', { signal });
+                return { response: answer, issued: answer.ok ? await answer.json() : null };
+            });
+            if (issued && !wanted) {
+                withdraw(issued.sessionId);
+                return null;
+            }
+            if (issued) {
+                end(null);
+                open(issued.sessionId);
+                code = issued.code;
+                absence = (issued.userAbsenceSeconds || 0) * 1000;
+                memory.keepSession(sessionId, absence);
+                onStatus({ state: 'pending', expiresAt: issued.expiresAt });
+                listen();
+                return code;
+            }
+            text = response.status === 429 ? T.tooMany : T.failed;
+            cause = note(response);
+        } catch (error) {
+            cause = error.name;
+        }
+        if (!sessionId) {
+            if (wanted) {
+                banner.show(text, T.close, banner.hide);
+            }
+            console.error(`Remote assistance: no code was generated (${cause})`);
+        } else {
+            report('start', text, `no code was generated (${cause})`);
+            setTimeout(() => solved('start'), 10000);
+        }
+        return null;
+    }
+
+    // The user stopped before their code was there: nobody was given it.
+    async function withdraw(session) {
+        const { status, cause } = await askStop(session);
+        if (status !== 204 && status !== 404) {
+            console.error(`Remote assistance: an unused code was not withdrawn, it expires by itself (${cause})`);
+        }
+    }
+
+    function start() {
+        wanted = true;
+        starting = starting || issue().finally(() => { starting = null; });
+        return starting;
+    }
+
+    // The user stops, also what they have just started.
+    function stop() {
+        wanted = false;
+        return stopSession();
+    }
+
+    // The page stops being sent at once, before anything that may fail. The session is over once the server says so, and it is
+    // asked again until then. Its state is no longer listened to: opening the stream again would be a sign of life of the
+    // user, and keep a session whose stop never gets through.
+    async function stopSession() {
+        const session = sessionId;
+        if (!session) {
+            end(T.ended);
+            return;
+        }
+        stopping = true;
+        stopStreaming();
+        closeEvents();
+        memory.keepStop(session);
+        clearTimeout(stopTimer);
+        const { status, cause } = await askStop(session);
+        if (session !== sessionId) {
+            return;
+        }
+        if (status === 204 || status === 404 || isLeftBehind()) {
+            end(T.ended);
+            return;
+        }
+        banner.show(T.notStopped, T.retry, stop, true);
+        report('stop', '', `the session was not stopped (${cause})`);
+        clearTimeout(stopTimer);
+        stopTimer = setTimeout(stopSession, assistanceRetryDelay(++stopFailures));
     }
 
     document.addEventListener('click', event => {
@@ -366,11 +677,46 @@
         }
     });
 
-    // A full page load keeps the session of this tab: the banner and the stream come back with it.
-    const saved = sessionStorage.getItem(STORAGE);
-    if (saved) {
-        sessionId = saved;
-        listen(null);
+    // A full page load keeps the session of this tab: the banner and the stream come back with it, or its stop.
+    function resume() {
+        const saved = memory.session();
+        if (!saved || sessionId) {
+            return;
+        }
+        absence = memory.absence();
+        open(saved);
+        banner.show(T.resuming, T.stop, stop, true);
+        if (memory.isStopped(saved)) {
+            stopSession();
+        } else {
+            listen();
+        }
+    }
+
+    // A frame of the page that has this script too, or the page around this one, stopped the session they share: so does this one.
+    window.addEventListener('storage', () => sessionId && !stopping && memory.isStopped(sessionId) && stopSession());
+
+    // The browser may give a page back as it was left, its script and its session included: a page seen since may have stopped
+    // that session, or started another. What the tab keeps decides; when it keeps nothing, the session is stopped.
+    window.addEventListener('pageshow', event => {
+        if (!event.persisted) {
+            return;
+        }
+        const kept = memory.session();
+        if (sessionId && !kept) {
+            stopSession();
+            return;
+        }
+        const given = kept === sessionId ? code : null;
+        release();
+        resume();
+        code = given;
+    });
+
+    if (document.body) {
+        resume();
+    } else {
+        document.addEventListener('DOMContentLoaded', resume, { once: true });
     }
 
     window.LyraRemoteAssistance = Object.freeze({ start, stop });

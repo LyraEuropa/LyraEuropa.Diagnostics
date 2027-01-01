@@ -9,7 +9,7 @@ namespace LyraEuropa.Diagnostics.Tests;
 /// <summary>
 /// The sessions of remote assistance on the real service, its clock moved by hand: the code (six digits, single use,
 /// expiry), the limits on wrong codes and on generated codes, the tenant, the stop by either side, the expiry of a
-/// running session, and the journal of every step.
+/// running session, the user who left, and the journal of every step.
 /// </summary>
 public sealed class RemoteAssistanceServiceTests : IDisposable
 {
@@ -201,7 +201,11 @@ public sealed class RemoteAssistanceServiceTests : IDisposable
     {
         var (_, session, code) = Service.Issue(Principals.Participant("alice"));
         Service.Redeem(Principals.Participant("bob"), code);
-        _clock.Advance(TimeSpan.FromMinutes(3));
+        for (var seconds = 0; seconds < 180; seconds += 15)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(15));
+            Assert.NotNull(Service.FindForUser(session!.Id, Principals.Participant("alice"))); // their browser answers
+        }
 
         Assert.False(Service.Stop(session!.Id, Principals.Participant("mallory")));
         Assert.True(Service.Stop(session.Id, Principals.Participant("alice")));
@@ -266,6 +270,115 @@ public sealed class RemoteAssistanceServiceTests : IDisposable
         Assert.Equal(RemoteAssistanceState.Ended, session!.State);
         Assert.Equal(RemoteAssistanceJournalEntry.ReasonExpired, Assert.Single(_journal.Of(RemoteAssistanceEvent.SessionEnded)).Reason);
         Assert.Null(Service.FindForViewer(session.Id, Principals.Participant("bob")));
+    }
+
+    /// <summary>A closed tab, a sign-out: the assistant must not keep the last page until the session expires.</summary>
+    [Fact]
+    public void ASessionItsUserLeft_Ends_AndItsLastPageIsGone()
+    {
+        var alice = Principals.Participant("alice");
+        var (_, session, code) = Service.Issue(alice);
+        Service.Redeem(Principals.Participant("bob"), code);
+        Service.Publish(session!.Id, alice, Page);
+
+        _clock.Advance(_options.UserAbsenceTimeout - TimeSpan.FromTicks(1));
+        Service.Sweep();
+        Assert.Equal(RemoteAssistanceState.Active, session.State);
+        _clock.Advance(TimeSpan.FromTicks(1));
+        Service.Sweep();
+
+        Assert.Equal(RemoteAssistanceState.Ended, session.State);
+        Assert.Null(session.Page);
+        Assert.Equal(RemoteAssistanceJournalEntry.ReasonUserLeft, session.Status().Reason);
+        Assert.Equal(RemoteAssistanceJournalEntry.ReasonUserLeft, Assert.Single(_journal.Of(RemoteAssistanceEvent.SessionEnded)).Reason);
+        Assert.Null(Service.FindForUser(session.Id, alice)); // too late: it does not come back
+    }
+
+    [Fact]
+    public void AnyRequestOfTheUser_KeepsTheSession_NobodyElsesDoes()
+    {
+        var alice = Principals.Participant("alice");
+        var bob = Principals.Participant("bob");
+        var (_, session, code) = Service.Issue(alice);
+        Service.Redeem(bob, code);
+        var id = session!.Id;
+        var almost = _options.UserAbsenceTimeout - TimeSpan.FromSeconds(1);
+
+        foreach (var request in new Func<object?>[]
+        {
+            () => Service.FindForUser(id, alice), // the stream opens again, a ping is answered
+            () => Service.AdmitSnapshot(id, alice),
+            () => Service.WithholdPage(id, alice),
+        })
+        {
+            _clock.Advance(almost);
+            request();
+            Assert.Equal(RemoteAssistanceState.Active, session.State);
+        }
+
+        _clock.Advance(almost);
+        Service.FindForViewer(id, bob);
+        Service.FindForUser(id, Principals.Participant("mallory"));
+        Service.AdmitSnapshot(id, bob);
+        Service.WithholdPage(id, bob);
+        Assert.Equal(RemoteAssistanceState.Active, session.State);
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Service.Sweep();
+        Assert.Equal(RemoteAssistanceState.Ended, session.State);
+    }
+
+    /// <summary>Whichever request comes first after the absence finds the session over, before the timer has looked.</summary>
+    [Theory]
+    [InlineData("present")]
+    [InlineData("snapshot")]
+    [InlineData("withheld")]
+    public void ARequestThatComesTooLate_DoesNotBringTheSessionBack(string request)
+    {
+        var alice = Principals.Participant("alice");
+        var (_, session, code) = Service.Issue(alice);
+        Service.Redeem(Principals.Participant("bob"), code);
+        _clock.Advance(_options.UserAbsenceTimeout);
+        Assert.Equal(RemoteAssistanceState.Active, session!.State);
+
+        var served = request switch
+        {
+            "present" => Service.FindForUser(session.Id, alice) is not null,
+            "snapshot" => Service.AdmitSnapshot(session.Id, alice) == SnapshotAdmission.Admitted,
+            _ => Service.WithholdPage(session.Id, alice),
+        };
+
+        Assert.False(served);
+        Assert.Equal(RemoteAssistanceJournalEntry.ReasonUserLeft, session.EndReason);
+    }
+
+    [Fact]
+    public void AWaitingCode_DoesNotNeedItsUserThere_AndTheirAbsenceCountsFromTheStart()
+    {
+        var (_, session, code) = Service.Issue(Principals.Participant("alice"));
+        _clock.Advance(TimeSpan.FromMinutes(4));
+
+        Assert.Equal(RedeemOutcome.Started, Service.Redeem(Principals.Participant("bob"), code).Outcome);
+        _clock.Advance(_options.UserAbsenceTimeout - TimeSpan.FromSeconds(1));
+        Service.Sweep();
+
+        Assert.Equal(RemoteAssistanceState.Active, session!.State);
+    }
+
+    [Fact]
+    public void SignsOfLife_DoNotOutlastTheSessionsLifetime()
+    {
+        var alice = Principals.Participant("alice");
+        var (_, session, code) = Service.Issue(alice);
+        Service.Redeem(Principals.Participant("bob"), code);
+
+        for (var elapsed = TimeSpan.Zero; elapsed < _options.SessionLifetime; elapsed += TimeSpan.FromSeconds(30))
+        {
+            Assert.NotNull(Service.FindForUser(session!.Id, alice));
+            _clock.Advance(TimeSpan.FromSeconds(30));
+        }
+
+        Assert.Null(Service.FindForUser(session!.Id, alice));
+        Assert.Equal(RemoteAssistanceJournalEntry.ReasonExpired, session.EndReason);
     }
 
     [Fact]
@@ -350,6 +463,7 @@ public sealed class RemoteAssistanceServiceTests : IDisposable
         {
             CodeLifetime = TimeSpan.FromHours(1),
             SessionLifetime = TimeSpan.Zero,
+            UserAbsenceTimeout = TimeSpan.FromSeconds(10),
             AttemptWindow = TimeSpan.FromSeconds(1),
             MaxFailedAttemptsPerViewer = 1000,
             MaxFailedAttemptsTotal = 0,
@@ -366,8 +480,9 @@ public sealed class RemoteAssistanceServiceTests : IDisposable
         Assert.True(validator.Validate(null, new RemoteAssistanceOptions()).Succeeded);
         var failures = validator.Validate(null, weak).Failures!.ToList();
 
-        Assert.Equal(13, failures.Count);
+        Assert.Equal(14, failures.Count);
         Assert.Contains(failures, failure => failure.Contains("CodeLifetime", StringComparison.Ordinal));
+        Assert.Contains(failures, failure => failure.Contains("UserAbsenceTimeout", StringComparison.Ordinal));
         Assert.Contains(failures, failure => failure.Contains("ViewerRoles", StringComparison.Ordinal));
         Assert.Contains(failures, failure => failure.Contains("MaxSnapshotsPerMinute", StringComparison.Ordinal));
         Assert.Contains(failures, failure => failure.Contains("TenantClaimType", StringComparison.Ordinal));

@@ -1,3 +1,20 @@
+// modern-screenshot 4.7.0 (MIT, see LICENSE), changed for LyraEuropa.Diagnostics:
+// - it clones no node of the page and inserts nothing as HTML: the option copyNode, which is required, gives the copy of
+//   each node (cloneElement, cloneNode, cloneIframe), and the canvas, image, video and <use> code it replaces is gone;
+// - the default styles are those of the copy's element, and the picture is loaded by the page's document, not the copy's;
+// - an image is fetched only when the option allowImage gives the time its request may take, which it does for one that the
+//   page shows, and never from an empty address;
+// - a font is fetched only for a face the page has loaded (the same family, style, weight, stretch and range), from the
+//   first source of its rule that the option allowFont gives a time for, which it does for one that the page loads; the
+//   other sources are left out of the picture;
+// - the names of font families are read as CSS writes them, quotes and escapes included;
+// - the font rules are read from the sheets and the groups of rules the page applies (media, @supports), kept in their
+//   order, those of an @import included, and the file of an @import is never fetched;
+// - the attributes of an SVG element reach the sandbox of the default styles only when they are a plain colour, number or
+//   keyword (isPlainPaint): the sandbox would load the address of a paint;
+// - the sandbox frame is removed after the capture in a page that forbids to write its content as well;
+// - the expressions that look for url() take a time in proportion to the text, and an SVG page is copied like another.
+
 function changeJpegDpi(uint8Array, dpi) {
   uint8Array[13] = 1;
   uint8Array[14] = dpi >> 8;
@@ -108,17 +125,14 @@ const IN_FIREFOX = USER_AGENT.includes("Firefox");
 const isContext = (value) => value && "__CONTEXT__" in value;
 const isCssFontFaceRule = (rule) => rule.constructor.name === "CSSFontFaceRule";
 const isCSSImportRule = (rule) => rule.constructor.name === "CSSImportRule";
-const isLayerBlockRule = (rule) => rule.constructor.name === "CSSLayerBlockRule";
 const isElementNode = (node) => node.nodeType === 1;
 const isSVGElementNode = (node) => typeof node.className === "object";
 const isSVGImageElementNode = (node) => node.tagName === "image";
-const isSVGUseElementNode = (node) => node.tagName === "use";
 const isHTMLElementNode = (node) => isElementNode(node) && typeof node.style !== "undefined" && !isSVGElementNode(node);
 const isCommentNode = (node) => node.nodeType === 8;
 const isTextNode = (node) => node.nodeType === 3;
 const isImageElement = (node) => node.tagName === "IMG";
 const isVideoElement = (node) => node.tagName === "VIDEO";
-const isCanvasElement = (node) => node.tagName === "CANVAS";
 const isTextareaElement = (node) => node.tagName === "TEXTAREA";
 const isInputElement = (node) => node.tagName === "INPUT";
 const isStyleElement = (node) => node.tagName === "STYLE";
@@ -240,7 +254,7 @@ function loadMedia(media, options) {
     if (isVideoElement(node)) {
       const currentSrc = node.currentSrc || node.src;
       if (!currentSrc) {
-        if (node.poster) {
+        if (node.getAttribute("poster")) {
           return loadMedia(node.poster, options).then(resolve);
         }
         return onResolve();
@@ -324,8 +338,10 @@ const uuid = /* @__PURE__ */ function uuid2() {
     return `u${random()}${counter}`;
   };
 }();
+// A name in quotes may hold a comma, a quote or a backslash.
+const FONT_FAMILY_RE = /"([^"\\]*(?:\\[^][^"\\]*)*)"|'([^'\\]*(?:\\[^][^'\\]*)*)'|([^"',\\]*(?:\\[^][^"',\\]*)*)/g;
 function splitFontFamily(fontFamily) {
-  return fontFamily?.split(",").map((val) => val.trim().replace(/"|'/g, "").toLowerCase()).filter(Boolean);
+  return Array.from((fontFamily ?? "").matchAll(FONT_FAMILY_RE), ([, double, single, bare]) => unescapeCss(double ?? single ?? bare.trim().replace(/\s+/g, " ")).toLowerCase()).filter(Boolean);
 }
 
 let uid = 0;
@@ -382,6 +398,9 @@ async function createContext(node, options) {
     drawImageInterval: 100,
     workerUrl: null,
     workerNumber,
+    copyNode: null,
+    allowImage: null,
+    allowFont: null,
     onCloneEachNode: null,
     onCloneNode: null,
     onEmbedNode: null,
@@ -546,35 +565,6 @@ function createCanvas(ownerDocument, context) {
   return { canvas, context2d };
 }
 
-function cloneCanvas(canvas, context) {
-  if (canvas.ownerDocument) {
-    try {
-      const dataURL = canvas.toDataURL();
-      if (dataURL !== "data:,") {
-        return createImage(dataURL, canvas.ownerDocument);
-      }
-    } catch (error) {
-      context.log.warn("Failed to clone canvas", error);
-    }
-  }
-  const cloned = canvas.cloneNode(false);
-  const ctx = canvas.getContext("2d");
-  const clonedCtx = cloned.getContext("2d");
-  try {
-    if (ctx && clonedCtx) {
-      clonedCtx.putImageData(
-        ctx.getImageData(0, 0, canvas.width, canvas.height),
-        0,
-        0
-      );
-    }
-    return cloned;
-  } catch (error) {
-    context.log.warn("Failed to clone canvas", error);
-  }
-  return cloned;
-}
-
 function cloneIframe(iframe, context) {
   try {
     if (iframe?.contentDocument?.documentElement) {
@@ -583,77 +573,11 @@ function cloneIframe(iframe, context) {
   } catch (error) {
     context.log.warn("Failed to clone iframe", error);
   }
-  return iframe.cloneNode(false);
-}
-
-function cloneImage(image) {
-  const cloned = image.cloneNode(false);
-  if (image.currentSrc && image.currentSrc !== image.src) {
-    cloned.src = image.currentSrc;
-    cloned.srcset = "";
-  }
-  if (cloned.loading === "lazy") {
-    cloned.loading = "eager";
-  }
-  return cloned;
-}
-
-async function cloneVideo(video, context) {
-  if (video.ownerDocument && !video.currentSrc && video.poster) {
-    return createImage(video.poster, video.ownerDocument);
-  }
-  const cloned = video.cloneNode(false);
-  cloned.crossOrigin = "anonymous";
-  if (video.currentSrc && video.currentSrc !== video.src) {
-    cloned.src = video.currentSrc;
-  }
-  const ownerDocument = cloned.ownerDocument;
-  if (ownerDocument) {
-    let canPlay = true;
-    await loadMedia(cloned, { onError: () => canPlay = false, onWarn: context.log.warn });
-    if (!canPlay) {
-      if (video.poster) {
-        return createImage(video.poster, video.ownerDocument);
-      }
-      return cloned;
-    }
-    cloned.currentTime = video.currentTime;
-    await new Promise((resolve) => {
-      cloned.addEventListener("seeked", resolve, { once: true });
-    });
-    const canvas = ownerDocument.createElement("canvas");
-    canvas.width = video.offsetWidth;
-    canvas.height = video.offsetHeight;
-    try {
-      const ctx = canvas.getContext("2d");
-      if (ctx)
-        ctx.drawImage(cloned, 0, 0, canvas.width, canvas.height);
-    } catch (error) {
-      context.log.warn("Failed to clone video", error);
-      if (video.poster) {
-        return createImage(video.poster, video.ownerDocument);
-      }
-      return cloned;
-    }
-    return cloneCanvas(canvas, context);
-  }
-  return cloned;
+  return context.copyNode(iframe);
 }
 
 function cloneElement(node, context) {
-  if (isCanvasElement(node)) {
-    return cloneCanvas(node, context);
-  }
-  if (isIFrameElement(node)) {
-    return cloneIframe(node, context);
-  }
-  if (isImageElement(node)) {
-    return cloneImage(node);
-  }
-  if (isVideoElement(node)) {
-    return cloneVideo(node, context);
-  }
-  return node.cloneNode(false);
+  return isIFrameElement(node) ? cloneIframe(node, context) : context.copyNode(node);
 }
 
 function getSandBox(context) {
@@ -669,8 +593,8 @@ function getSandBox(context) {
         sandbox.style.visibility = "hidden";
         sandbox.style.position = "fixed";
         ownerDocument.body.appendChild(sandbox);
-        sandbox.srcdoc = '<!DOCTYPE html><meta charset="UTF-8"><title></title><body>';
         context.sandbox = sandbox;
+        sandbox.srcdoc = '<!DOCTYPE html><meta charset="UTF-8"><title></title><body>';
       }
     } catch (error) {
       context.log.warn("Failed to getSandBox", error);
@@ -688,11 +612,13 @@ const includedAttributes = [
   "stroke",
   "fill"
 ];
+// A colour or a keyword: the address of a paint would be loaded by the sandbox.
+const isPlainPaint = (value) => value !== null && /^[\w#.,%() -]+$/.test(value) && !/url/i.test(value);
 function getDefaultStyle(node, pseudoElement, context) {
   const { defaultComputedStyles } = context;
   const nodeName = node.nodeName.toLowerCase();
   const isSvgNode = isSVGElementNode(node) && nodeName !== "svg";
-  const attributes = isSvgNode ? includedAttributes.map((name) => [name, node.getAttribute(name)]).filter(([, value]) => value !== null) : [];
+  const attributes = isSvgNode ? includedAttributes.map((name) => [name, node.getAttribute(name)]).filter(([, value]) => isPlainPaint(value)) : [];
   const key = [
     isSvgNode && "svg",
     nodeName,
@@ -778,7 +704,7 @@ function copyCssStyles(node, cloned, isRoot, context) {
   const { ownerWindow, includeStyleProperties, currentParentNodeStyle } = context;
   const clonedStyle = cloned.style;
   const computedStyle = ownerWindow.getComputedStyle(node);
-  const defaultStyle = getDefaultStyle(node, null, context);
+  const defaultStyle = getDefaultStyle(cloned, null, context);
   currentParentNodeStyle?.forEach((_, key) => {
     defaultStyle.delete(key);
   });
@@ -852,7 +778,7 @@ function copyPseudoClass(node, cloned, copyScrollbar, context, addWordToFontFami
     addWordToFontFamilies?.(content);
     content = content.replace(/(')|(")|(counter\(.+\))/g, "");
     const klasses = [uuid()];
-    const defaultStyle = getDefaultStyle(node, pseudoClass, context);
+    const defaultStyle = getDefaultStyle(cloned, pseudoClass, context);
     currentNodeStyle?.forEach((_, key) => {
       defaultStyle.delete(key);
     });
@@ -1032,7 +958,7 @@ async function cloneNode(node, context, isRoot = false, addWordToFontFamilies) {
     await onCloneEachNode?.(cloned2);
     return cloned2;
   }
-  const cloned = node.cloneNode(false);
+  const cloned = context.copyNode(node);
   await cloneChildNodes(node, cloned, context);
   await onCloneEachNode?.(cloned);
   return cloned;
@@ -1081,10 +1007,9 @@ function baseFetch(options) {
   }).finally(() => clearTimeout(timer));
 }
 function contextFetch(context, options) {
-  const { url: rawUrl, requestType = "text", responseType = "text", imageDom } = options;
+  const { url: rawUrl, timeout, requestType = "text", responseType = "text", imageDom } = options;
   let url = rawUrl;
   const {
-    timeout,
     acceptOfImage,
     requests,
     fetchFn,
@@ -1159,19 +1084,13 @@ function contextFetch(context, options) {
   return request.response;
 }
 
-async function replaceCssUrlToDataUrl(cssText, baseUrl, context, isImage) {
+// imageDom: the copy whose style names images.
+async function replaceCssUrlToDataUrl(cssText, baseUrl, context, imageDom) {
   if (!hasCssUrl(cssText))
     return cssText;
   for (const [rawUrl, url] of parseCssUrls(cssText, baseUrl)) {
     try {
-      const dataUrl = await contextFetch(
-        context,
-        {
-          url,
-          requestType: isImage ? "image" : "text",
-          responseType: "dataUrl"
-        }
-      );
+      const dataUrl = await fetchImage(context, url, imageDom);
       cssText = cssText.replace(toRE(rawUrl), `$1${dataUrl}$3`);
     } catch (error) {
       context.log.warn("Failed to fetch css data url", rawUrl, error);
@@ -1180,20 +1099,29 @@ async function replaceCssUrlToDataUrl(cssText, baseUrl, context, isImage) {
   return cssText;
 }
 function hasCssUrl(cssText) {
-  return /url\((['"]?)([^'"]+?)\1\)/.test(cssText);
+  return cssText.search(URL_RE) >= 0;
 }
-const URL_RE = /url\((['"]?)([^'"]+?)\1\)/g;
+// Neither quote nor parenthesis in an address without quotes: a match never reads past the next url(.
+const URL_RE = /url\((?:"([^"]+)"|'([^']+)'|([^'"()\s]+))\)/g;
 function parseCssUrls(cssText, baseUrl) {
   const result = [];
-  cssText.replace(URL_RE, (raw, quotation, url) => {
-    result.push([url, resolveUrl(url, baseUrl)]);
-    return raw;
-  });
-  return result.filter(([url]) => !isDataUrl(url));
+  for (const [, double, single, bare] of cssText.matchAll(URL_RE)) {
+    const url = double ?? single ?? bare;
+    if (!isDataUrl(url))
+      result.push([url, resolveUrl(url, baseUrl)]);
+  }
+  return result;
 }
 function toRE(url) {
   const escaped = url.replace(/([.*+?^${}()|\[\]\/\\])/g, "\\$1");
   return new RegExp(`(url\\(['"]?)(${escaped})(['"]?\\))`, "g");
+}
+
+async function fetchImage(context, url, imageDom) {
+  const timeout = await context.allowImage(url, imageDom);
+  if (!timeout)
+    return context.fetch.placeholderImage;
+  return contextFetch(context, { url, timeout, imageDom, requestType: "image", responseType: "dataUrl" });
 }
 
 const properties = [
@@ -1203,7 +1131,8 @@ const properties = [
   "-webkit-mask-image",
   "list-style-image"
 ];
-function embedCssStyleImage(style, context) {
+function embedCssStyleImage(cloned, context) {
+  const style = cloned.style;
   return properties.map((property) => {
     const value = style.getPropertyValue(property);
     if (!value || value === "none") {
@@ -1212,7 +1141,7 @@ function embedCssStyleImage(style, context) {
     if (IN_SAFARI || IN_FIREFOX) {
       context.drawImageCount++;
     }
-    return replaceCssUrlToDataUrl(value, null, context, true).then((newValue) => {
+    return replaceCssUrlToDataUrl(value, null, context, cloned).then((newValue) => {
       if (!newValue || value === newValue)
         return;
       style.setProperty(
@@ -1227,14 +1156,11 @@ function embedCssStyleImage(style, context) {
 function embedImageElement(cloned, context) {
   if (isImageElement(cloned)) {
     const originalSrc = cloned.currentSrc || cloned.src;
+    if (!originalSrc)
+      return [];
     if (!isDataUrl(originalSrc)) {
       return [
-        contextFetch(context, {
-          url: originalSrc,
-          imageDom: cloned,
-          requestType: "image",
-          responseType: "dataUrl"
-        }).then((url) => {
+        fetchImage(context, originalSrc, cloned).then((url) => {
           if (!url)
             return;
           cloned.srcset = "";
@@ -1246,15 +1172,10 @@ function embedImageElement(cloned, context) {
     if (IN_SAFARI || IN_FIREFOX) {
       context.drawImageCount++;
     }
-  } else if (isSVGElementNode(cloned) && !isDataUrl(cloned.href.baseVal)) {
+  } else if (isSVGElementNode(cloned) && cloned.href.baseVal && !isDataUrl(cloned.href.baseVal)) {
     const originalSrc = cloned.href.baseVal;
     return [
-      contextFetch(context, {
-        url: originalSrc,
-        imageDom: cloned,
-        requestType: "image",
-        responseType: "dataUrl"
-      }).then((url) => {
+      fetchImage(context, originalSrc, cloned).then((url) => {
         if (!url)
           return;
         cloned.dataset.originalSrc = originalSrc;
@@ -1265,54 +1186,15 @@ function embedImageElement(cloned, context) {
   return [];
 }
 
-function embedSvgUse(cloned, context) {
-  const { ownerDocument, svgDefsElement } = context;
-  const href = cloned.getAttribute("href") ?? cloned.getAttribute("xlink:href");
-  if (!href)
-    return [];
-  const [svgUrl, id] = href.split("#");
-  if (id) {
-    const query = `#${id}`;
-    const definition = context.shadowRoots.reduce(
-      (res, root) => {
-        return res ?? root.querySelector(`svg ${query}`);
-      },
-      ownerDocument?.querySelector(`svg ${query}`)
-    );
-    if (svgUrl) {
-      cloned.setAttribute("href", query);
-    }
-    if (svgDefsElement?.querySelector(query))
-      return [];
-    if (definition) {
-      svgDefsElement?.appendChild(definition.cloneNode(true));
-      return [];
-    } else if (svgUrl) {
-      return [
-        contextFetch(context, {
-          url: svgUrl,
-          responseType: "text"
-        }).then((svgData) => {
-          svgDefsElement?.insertAdjacentHTML("beforeend", svgData);
-        })
-      ];
-    }
-  }
-  return [];
-}
-
 function embedNode(cloned, context) {
   const { tasks } = context;
   if (isElementNode(cloned)) {
     if (isImageElement(cloned) || isSVGImageElementNode(cloned)) {
       tasks.push(...embedImageElement(cloned, context));
     }
-    if (isSVGUseElementNode(cloned)) {
-      tasks.push(...embedSvgUse(cloned, context));
-    }
   }
   if (isHTMLElementNode(cloned)) {
-    tasks.push(...embedCssStyleImage(cloned.style, context));
+    tasks.push(...embedCssStyleImage(cloned, context));
   }
   cloned.childNodes.forEach((child) => {
     embedNode(child, context);
@@ -1322,9 +1204,9 @@ function embedNode(cloned, context) {
 async function embedWebFont(clone, context) {
   const {
     ownerDocument,
+    ownerWindow,
     svgStyleElement,
     fontFamilies,
-    fontCssTexts,
     tasks,
     font
   } = context;
@@ -1338,110 +1220,87 @@ async function embedWebFont(clone, context) {
   } else {
     const styleSheets = Array.from(ownerDocument.styleSheets).filter((styleSheet) => {
       try {
-        return "cssRules" in styleSheet && Boolean(styleSheet.cssRules.length);
+        return "cssRules" in styleSheet && Boolean(styleSheet.cssRules.length) && !styleSheet.disabled && isApplied(styleSheet);
       } catch (error) {
         context.log.warn(`Error while reading CSS rules from ${styleSheet.href}`, error);
         return false;
       }
     });
-    const tempDoc = ownerDocument.implementation.createHTMLDocument("");
-    const tempStyleEl = tempDoc.createElement("style");
-    tempDoc.head.appendChild(tempStyleEl);
-    const tempStyleSheet = tempStyleEl.sheet;
-    await Promise.all(
-      styleSheets.flatMap((styleSheet) => {
-        return Array.from(styleSheet.cssRules).map(async (cssRule) => {
-          if (isCSSImportRule(cssRule)) {
-            const baseUrl = cssRule.href;
-            let cssText = "";
-            try {
-              cssText = await contextFetch(context, {
-                url: baseUrl,
-                requestType: "text",
-                responseType: "text"
-              });
-            } catch (error) {
-              context.log.warn(`Error fetch remote css import from ${baseUrl}`, error);
-            }
-            const replacedCssText = cssText.replace(
-              URL_RE,
-              (raw, quotation, url) => raw.replace(url, resolveUrl(url, baseUrl))
-            );
-            for (const rule of parseCss(replacedCssText)) {
-              try {
-                tempStyleSheet.insertRule(rule, tempStyleSheet.cssRules.length);
-              } catch (error) {
-                context.log.warn("Error inserting rule from remote css import", { rule, error });
-              }
-            }
-          }
-        });
-      })
-    );
-    if (tempStyleSheet.cssRules.length)
-      styleSheets.push(tempStyleSheet);
     const cssRules = [];
     styleSheets.forEach((sheet) => {
       unwrapCssLayers(sheet.cssRules, cssRules);
     });
-    cssRules.filter((cssRule) => isCssFontFaceRule(cssRule) && hasCssUrl(cssRule.style.getPropertyValue("src")) && splitFontFamily(cssRule.style.getPropertyValue("font-family"))?.some((val) => fontFamilies.has(val))).forEach((value) => {
-      const rule = value;
-      const cssText = fontCssTexts.get(rule.cssText);
-      if (cssText) {
+    // Only the faces the page draws with: another weight, style or range of the same family is another file.
+    const loaded = new Set(Array.from(ownerDocument.fonts).filter((face) => face.status === "loaded").map((face) => describeFace(face.family, face)));
+    const rules = cssRules.filter((cssRule) => isCssFontFaceRule(cssRule) && hasCssUrl(cssRule.style.getPropertyValue("src")) && splitFontFamily(cssRule.style.getPropertyValue("font-family"))?.some((val) => fontFamilies.has(val)) && isLoaded(cssRule, loaded, ownerWindow));
+    // In the order of the page: of two rules for the same characters, the last one wins.
+    tasks.push(Promise.all(rules.map((rule) => embedFontRule(rule, context))).then((cssTexts) => {
+      cssTexts.filter(Boolean).forEach((cssText) => {
         svgStyleElement.appendChild(ownerDocument.createTextNode(`${cssText}
 `));
-      } else {
-        tasks.push(
-          replaceCssUrlToDataUrl(
-            rule.cssText,
-            rule.parentStyleSheet ? rule.parentStyleSheet.href : null,
-            context
-          ).then((cssText2) => {
-            cssText2 = filterPreferredFormat(cssText2, context);
-            fontCssTexts.set(rule.cssText, cssText2);
-            svgStyleElement.appendChild(ownerDocument.createTextNode(`${cssText2}
-`));
-          })
-        );
-      }
-    });
+      });
+    }));
   }
 }
-const COMMENTS_RE = /(\/\*[\s\S]*?\*\/)/g;
-const KEYFRAMES_RE = /((@.*?keyframes [\s\S]*?){([\s\S]*?}\s*?)})/gi;
-function parseCss(source) {
-  if (source == null)
-    return [];
-  const result = [];
-  let cssText = source.replace(COMMENTS_RE, "");
-  while (true) {
-    const matches = KEYFRAMES_RE.exec(cssText);
-    if (!matches)
-      break;
-    result.push(matches[0]);
-  }
-  cssText = cssText.replace(KEYFRAMES_RE, "");
-  const IMPORT_RE = /@import[\s\S]*?url\([^)]*\)[\s\S]*?;/gi;
-  const UNIFIED_RE = new RegExp(
-    // eslint-disable-next-line
-    "((\\s*?(?:\\/\\*[\\s\\S]*?\\*\\/)?\\s*?@media[\\s\\S]*?){([\\s\\S]*?)}\\s*?})|(([\\s\\S]*?){([\\s\\S]*?)})",
-    "gi"
-  );
-  while (true) {
-    let matches = IMPORT_RE.exec(cssText);
-    if (!matches) {
-      matches = UNIFIED_RE.exec(cssText);
-      if (!matches) {
-        break;
-      } else {
-        IMPORT_RE.lastIndex = UNIFIED_RE.lastIndex;
-      }
-    } else {
-      UNIFIED_RE.lastIndex = IMPORT_RE.lastIndex;
+function describeFace(family, face) {
+  return [family.toLowerCase(), face.style, face.weight, face.stretch, face.unicodeRange].join("|");
+}
+// Whether the page has loaded the face of a rule. A face with the same descriptors, never loaded itself, gives them as the
+// browser writes them. The family is apart: a loaded face has the name itself, or the text of the rule in some browsers,
+// and a new face would take the quotes of that text as a part of the name.
+function isLoaded(rule, loaded, ownerWindow) {
+  const read = (name, initial) => rule.style.getPropertyValue(name) || initial;
+  const face = new ownerWindow.FontFace("none", "local(none)", {
+    style: read("font-style", "normal"),
+    weight: read("font-weight", "normal"),
+    stretch: read("font-stretch", "normal"),
+    unicodeRange: read("unicode-range", "U+0-10FFFF")
+  });
+  const family = read("font-family", "");
+  return [...splitFontFamily(family), family].some((name) => loaded.has(describeFace(name, face)));
+}
+// The rule with the one source the page draws with, the first that it loads, and its file as a data: address; null without
+// one. Each source is asked for alone (allowFont): that the face is loaded does not say from which one.
+async function embedFontRule(rule, context) {
+  const { ownerDocument, fontCssTexts, allowFont, log } = context;
+  const baseUrl = rule.parentStyleSheet?.href ?? ownerDocument.baseURI;
+  const key = `${baseUrl} ${rule.cssText}`;
+  if (fontCssTexts.has(key))
+    return fontCssTexts.get(key);
+  const src = rule.style.getPropertyValue("src");
+  for (const { source, url, hints } of parseFontSources(filterPreferredFormat(`src: ${src};`, context), baseUrl)) {
+    const timeout = await allowFont(source);
+    if (!timeout)
+      continue;
+    try {
+      const embedded = url ? `url("${await contextFetch(context, { url, timeout, requestType: "text", responseType: "dataUrl" })}")${hints}` : source;
+      const cssText = rule.cssText.replace(src, () => embedded);
+      fontCssTexts.set(key, cssText);
+      return cssText;
+    } catch (error) {
+      log.warn("Failed to fetch css data url", url, error);
     }
-    result.push(matches[0]);
   }
-  return result;
+  return null;
+}
+const FONT_SOURCE_RE = /(url|local)\((?:"([^"\\]*(?:\\[^][^"\\]*)*)"|'([^'\\]*(?:\\[^][^'\\]*)*)'|([^"'()]*))\)((?:\s*(?:format|tech)\([^()]*\))*)/gi;
+// The sources of a font, in order, each as the text that names it alone; url: the address to embed, absolute.
+function parseFontSources(src, baseUrl) {
+  return Array.from(src.matchAll(FONT_SOURCE_RE), ([text, kind, double, single, bare, hints]) => {
+    const address = unescapeCss(double ?? single ?? bare.trim());
+    if (kind.toLowerCase() === "local" || isDataUrl(address) || !URL.canParse(address, baseUrl))
+      return { source: text };
+    const { href } = new URL(address, baseUrl);
+    return { source: `url("${href.replace(/["\\]/g, "\\$&")}")${hints}`, url: href, hints };
+  });
+}
+function unescapeCss(text) {
+  return text.replace(/\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|\r\n|([^]))/gi, (_, code, character = "") => {
+    if (!code)
+      return /[\r\n\f]/.test(character) ? "" : character;
+    const point = parseInt(code, 16);
+    return point === 0 || point > 0x10ffff || point >= 0xd800 && point <= 0xdfff ? "\ufffd" : String.fromCodePoint(point);
+  });
 }
 const URL_WITH_FORMAT_RE = /url\([^)]+\)\s*format\((["']?)([^"']+)\1\)/g;
 const FONT_SRC_RE = /src:\s*(?:url\([^)]+\)\s*format\([^)]+\)[,;]\s*)+/g;
@@ -1458,10 +1317,30 @@ function filterPreferredFormat(str, context) {
     }
   }) : str;
 }
-function unwrapCssLayers(rules, out = []) {
+// The rules of an imported sheet; none when the page blocks it, or may not read it because it comes from another origin.
+function readImportedRules(sheet) {
+  try {
+    return sheet.cssRules ?? [];
+  } catch (error) {
+    if (error.name === "SecurityError")
+      return [];
+    throw error;
+  }
+}
+// Whether the page applies a sheet or a group of rules now: not one for print, say.
+function isApplied(group) {
+  if (group.media?.mediaText && !window.matchMedia(group.media.mediaText).matches)
+    return false;
+  return group.constructor.name !== "CSSSupportsRule" || window.CSS.supports(group.conditionText);
+}
+function unwrapCssLayers(rules, out) {
   for (const rule of Array.from(rules)) {
-    if (isLayerBlockRule(rule)) {
-      out.push(...unwrapCssLayers(rule.cssRules));
+    if (!isApplied(rule))
+      continue;
+    if (isCSSImportRule(rule)) {
+      if (!rule.styleSheet)
+        continue;
+      unwrapCssLayers(readImportedRules(rule.styleSheet), out);
     } else if ("cssRules" in rule) {
       unwrapCssLayers(rule.cssRules, out);
     } else {
@@ -1471,14 +1350,8 @@ function unwrapCssLayers(rules, out = []) {
   return out;
 }
 
-const SVG_EXTERNAL_RESOURCE_REGEX = /\bx?link:?href\s*=\s*["'](?!data:)[^"']+["']/i;
-function svgHasExternalResources(svg) {
-  return SVG_EXTERNAL_RESOURCE_REGEX.test(svg.innerHTML);
-}
 async function domToForeignObjectSvg(node, options) {
   const context = await orCreateContext(node, options);
-  if (isElementNode(context.node) && isSVGElementNode(context.node) && !svgHasExternalResources(context.node))
-    return context.node;
   const {
     ownerDocument,
     log,
@@ -1562,7 +1435,7 @@ async function domToCanvas(node, options) {
     context.svgDefsElement = context.ownerDocument?.createElementNS(XMLNS, "defs");
     context.svgStyles.clear();
   }
-  const image = createImage(dataUrl, svg.ownerDocument);
+  const image = createImage(dataUrl, context.ownerDocument);
   return await imageToCanvas(image, context);
 }
 

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using LyraEuropa.Diagnostics;
+using LyraEuropa.Diagnostics.Api;
 using LyraEuropa.Diagnostics.Logs;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -48,6 +49,7 @@ public static class LogJournalServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<LogsOptions>, LogsOptionsValidator>());
         services.AddLocalization();
         services.AddSingleton<LogJournalServices>();
+        services.AddSingleton<LogsApiVersion>();
         services.AddSingleton(provider => new LogDirectory(
             provider.GetRequiredService<IOptions<LogsOptions>>(),
             provider.GetService<IHostEnvironment>()));

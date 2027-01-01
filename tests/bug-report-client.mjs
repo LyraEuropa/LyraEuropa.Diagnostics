@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
-// Runs the browser modules as they ship (wwwroot/lyra-bug-report.js and lyra-bug-report-mask.js, copied unchanged
+// Runs the browser modules as they ship (wwwroot/lyra-bug-report.js, lyra-bug-report-mask.js and lyra-bug-report-inert.js, copied unchanged
 // into a temporary folder beside a stand-in of the page rasterizer, which needs a real page) with the few browser
 // objects it reads, and Node.js's own fetch against a real local HTTP server:
 // - submit() announces a stored report only when the server answers with its id: a redirect to a sign-in page (what
@@ -28,8 +28,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const folder = mkdtempSync(join(tmpdir(), 'lyra-bug-report-'));
 copyFileSync(join(root, 'src/LyraEuropa.Diagnostics.Core/wwwroot/lyra-bug-report.js'), join(folder, 'lyra-bug-report.mjs'));
-// The module it imports keeps its name: the folder says that .js files are modules.
-copyFileSync(join(root, 'src/LyraEuropa.Diagnostics.Core/wwwroot/lyra-bug-report-mask.js'), join(folder, 'lyra-bug-report-mask.js'));
+// The modules it imports keep their names: the folder says that .js files are modules.
+for (const name of ['lyra-bug-report-mask.js', 'lyra-bug-report-inert.js'])
+    copyFileSync(join(root, 'src/LyraEuropa.Diagnostics.Core/wwwroot', name), join(folder, name));
 writeFileSync(join(folder, 'package.json'), '{ "type": "module" }');
 mkdirSync(join(folder, 'lib/modern-screenshot'), { recursive: true });
 // The rasterizer's stand-in: a PNG signature and a few bytes, as domToBlob returns a PNG of the page.
@@ -56,6 +57,7 @@ Object.assign(globalThis, listeners(), {
         documentElement: { clientWidth: 800, clientHeight: 600 },
         getElementById: id => globalThis.byId?.[id] ?? null, querySelector: selector => globalThis.byId?.[selector] ?? null, querySelectorAll: () => globalThis.inPage,
         nodeType: 9, defaultView: globalThis, ...listening(),
+        implementation: { createHTMLDocument: () => ({ createElementNS: (namespaceURI, tag) => node(true, tag, {}, { namespaceURI }) }) },
     },
     screen: { width: 1920, height: 1080 },
     devicePixelRatio: 1, innerWidth: 800, innerHeight: 600, scrollX: 0, scrollY: 0,

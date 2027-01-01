@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
+using System.Text.Json;
+
 namespace LyraEuropa.Diagnostics.RemoteAssistance;
 
 /// <summary>Where a session stands.</summary>
@@ -24,13 +26,32 @@ internal enum RemoteAssistanceState
 /// <param name="ScrollY">How far the user scrolled down, in CSS pixels.</param>
 internal sealed record RemotePageView(string Html, string Url, string Title, int Width, int Height, int ScrollX, int ScrollY);
 
+/// <summary>A page the user's browser sent, as it travels to the assistant's: in parts, each one asked for.</summary>
+/// <param name="number">Its number within the session, from 1.</param>
+/// <param name="view">The page.</param>
+internal sealed class RemotePage(long number, RemotePageView view)
+{
+    private readonly Lazy<byte[]> _content = new(() => JsonSerializer.SerializeToUtf8Bytes(view, JsonSerializerOptions.Web));
+
+    /// <summary>Its number within the session, from 1.</summary>
+    public long Number { get; } = number;
+
+    /// <summary>The page.</summary>
+    public RemotePageView View { get; } = view;
+
+    /// <summary>The page as JSON, written once and only when the assistant's browser asks for it.</summary>
+    public byte[] Content => _content.Value;
+}
+
 /// <summary>What one side of a session is told about it.</summary>
 /// <param name="State"><c>pending</c>, <c>active</c> or <c>ended</c>.</param>
 /// <param name="UserName">The assisted user's name.</param>
 /// <param name="ViewerName">The assistant's name, once the code was entered.</param>
 /// <param name="ExpiresAt">When the code (pending) or the session (active) expires.</param>
+/// <param name="PageRefused"><see langword="true"/> while the latest page of the user could not be shown (too
+/// large, malformed) or was kept back by their browser: the assistant sees an older one, or none. Left out otherwise.</param>
 /// <param name="Reason">Why it ended, one of the <c>Reason*</c> constants of <see cref="RemoteAssistanceJournalEntry"/>.</param>
-internal sealed record RemoteAssistanceStatus(string State, string UserName, string? ViewerName, DateTimeOffset? ExpiresAt, string? Reason);
+internal sealed record RemoteAssistanceStatus(string State, string UserName, string? ViewerName, DateTimeOffset? ExpiresAt, string? Reason, bool? PageRefused = null);
 
 /// <summary>
 /// One remote assistance session, from the code to its end. Its state changes only under the lock of
@@ -44,6 +65,9 @@ internal sealed class RemoteAssistanceSession(string id, RemoteAssistancePartici
     private readonly Queue<DateTimeOffset> _snapshots = new();
     private TaskCompletionSource _changed = NewSignal();
     private long _version;
+    private long _pages;
+    private RemotePage? _newest;
+    private RemotePage? _sending;
 
     /// <summary>The session's identifier: 128 random bits, unguessable, never a code.</summary>
     public string Id { get; } = id;
@@ -63,6 +87,9 @@ internal sealed class RemoteAssistanceSession(string id, RemoteAssistancePartici
     /// <summary>When the session ends at the latest, once the code was entered.</summary>
     public DateTimeOffset? EndsAt { get; private set; }
 
+    /// <summary>When the user's browser last gave a sign of life in the running session, or when the session started.</summary>
+    public DateTimeOffset UserSeenAt { get; private set; }
+
     /// <summary>Where the session stands.</summary>
     public RemoteAssistanceState State { get; private set; } = RemoteAssistanceState.Pending;
 
@@ -70,7 +97,10 @@ internal sealed class RemoteAssistanceSession(string id, RemoteAssistancePartici
     public string? EndReason { get; private set; }
 
     /// <summary>The latest page the user's browser sent, <see langword="null"/> before the first one.</summary>
-    public RemotePageView? Page { get; private set; }
+    public RemotePageView? Page => _newest?.View;
+
+    /// <summary>Whether the latest page of the user was refused, or kept back by their browser: <see cref="Page"/> is an older one, or none.</summary>
+    public bool PageRefused { get; private set; }
 
     /// <summary>Grows at every change; a stream sends again when it moved.</summary>
     public long Version
@@ -82,22 +112,27 @@ internal sealed class RemoteAssistanceSession(string id, RemoteAssistancePartici
         }
     }
 
-    /// <summary>The code was entered: the assistant sees the page until <paramref name="endsAt"/>.</summary>
-    public void Start(RemoteAssistanceParticipant viewer, DateTimeOffset endsAt)
+    /// <summary>The code was entered at <paramref name="now"/>: the assistant sees the page until <paramref name="endsAt"/>.</summary>
+    public void Start(RemoteAssistanceParticipant viewer, DateTimeOffset now, DateTimeOffset endsAt)
     {
         Viewer = viewer;
+        UserSeenAt = now;
         EndsAt = endsAt;
         State = RemoteAssistanceState.Active;
         ClearCode();
         Changed();
     }
 
+    /// <summary>The user's browser gave a sign of life. Nobody is told: nothing changed for them.</summary>
+    public void SeeUser(DateTimeOffset now) => UserSeenAt = now;
+
     /// <summary>The session is over, for <paramref name="reason"/>.</summary>
     public void End(string reason)
     {
         State = RemoteAssistanceState.Ended;
         EndReason = reason;
-        Page = null;
+        _newest = null;
+        _sending = null;
         ClearCode();
         Changed();
     }
@@ -120,8 +155,36 @@ internal sealed class RemoteAssistanceSession(string id, RemoteAssistancePartici
     /// <summary>The user's browser sent a new page.</summary>
     public void Show(RemotePageView page)
     {
-        Page = page;
+        _newest = new RemotePage(++_pages, page);
+        PageRefused = false;
         Changed();
+    }
+
+    /// <summary>
+    /// What the assistant's browser, which has the first <paramref name="received"/> bytes of the page <paramref name="number"/>,
+    /// is to receive next: that same page until it has it whole, though newer ones came, so that a page always arrives over a slow
+    /// link; then the newest one, those in between are never sent. <see langword="null"/> when it has the newest one. Called under
+    /// the lock of <see cref="RemoteAssistanceService"/>.
+    /// </summary>
+    public RemotePage? NextPage(long number, int received)
+    {
+        if (_sending is { } sending && sending.Number == number && received < sending.Content.Length)
+            return sending;
+        if (_newest?.Number == number)
+            return null;
+        _sending = _newest;
+        return _sending;
+    }
+
+    /// <summary>The user's latest page could not be shown, or was not sent: <see langword="false"/> when the previous one could
+    /// not either, and nothing changes then.</summary>
+    public bool RefusePage()
+    {
+        if (PageRefused)
+            return false;
+        PageRefused = true;
+        Changed();
+        return true;
     }
 
     /// <summary>What a side of the session is told.</summary>
@@ -135,7 +198,8 @@ internal sealed class RemoteAssistanceSession(string id, RemoteAssistancePartici
             RemoteAssistanceState.Active => EndsAt,
             _ => null,
         },
-        EndReason);
+        EndReason,
+        State == RemoteAssistanceState.Active && PageRefused ? true : null);
 
     /// <summary>
     /// Completes when the session changed after <paramref name="seenVersion"/>, or after <paramref name="timeout"/>

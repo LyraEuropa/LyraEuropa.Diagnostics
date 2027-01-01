@@ -2,6 +2,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using LyraEuropa.Diagnostics.BugReports;
 
@@ -16,6 +17,9 @@ namespace LyraEuropa.Diagnostics.Components;
 /// screenshot, and send it to the application's server (<c>MapLyraBugReports</c>), which adds its own state and stores
 /// the report.
 /// Where the browser has no speech recognition, no dictation button is shown and a sentence says so.
+/// When the script does not load, a warning is logged (for a call that was cancelled, only once the user asked for the
+/// dialog: they may simply have left the page), and opening the dialog tries again, then shows a plain dialog that
+/// says the bug cannot be reported.
 /// </summary>
 public partial class LyraBugReportDialog
 {
@@ -26,7 +30,11 @@ public partial class LyraBugReportDialog
     internal const int MaxDescription = 10_000;
 
     private ElementReference _dialog;
+    private ElementReference _closeUnavailable;
+    private bool _focusClose;
     private BugReportScript? _script;
+    private Task? _loading;
+    private bool _asked;
     private DotNetObjectReference<LyraBugReportDialog>? _self;
     private IDisposable? _registration;
     private Phase _phase = Phase.Closed;
@@ -51,6 +59,8 @@ public partial class LyraBugReportDialog
     [Inject] private BugReportLauncher Launcher { get; set; } = default!;
 
     [Inject] private IStringLocalizer<BugReportStrings> L { get; set; } = default!;
+
+    [Inject] private ILogger<LyraBugReportDialog> Logger { get; set; } = default!;
 
     /// <summary>The address the report is posted to, relative to the document's base or absolute:
     /// <c>bugs/reports</c> by default, the submit endpoint of <c>MapLyraBugReports()</c> on its default pattern.</summary>
@@ -79,11 +89,42 @@ public partial class LyraBugReportDialog
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
-            return;
+        if (firstRender)
+            await LoadScriptAsync();
+        if (_focusClose)
+        {
+            // Not a modal dialog, which needs the script: the focus brings it into view and tells it to a screen reader.
+            _focusClose = false;
+            await BugReportScript.FocusAsync(_closeUnavailable);
+        }
+    }
+
+    // One load at a time: a click while the script is loading waits for it.
+    private async Task LoadScriptAsync()
+    {
+        _loading ??= LoadAsync();
+        try
+        {
+            await _loading;
+        }
+        finally
+        {
+            _loading = null;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
         var script = new BugReportScript(JS);
         if (!await script.LoadAsync(ModulePath) || !await script.RunAsync("install"))
+        {
+            // No reason: the circuit is gone, and nobody is left to report anything. A cancelled call is most often a user who
+            // left the page while the script was loading: it only matters to one who asked for the dialog, and is tried again then.
+            if (script.Failure is { } reason && (_asked || !script.IsCancelled))
+                ScriptUnavailable(Logger, ModulePath, reason, null);
+            await script.DisposeAsync();
             return;
+        }
         _speechSupported = await script.CallAsync("isSpeechSupported", false);
         _self = DotNetObjectReference.Create(this);
         _script = script;
@@ -92,7 +133,23 @@ public partial class LyraBugReportDialog
     /// <summary>Captures the page, then shows the dialog with a new draft.</summary>
     internal async Task OpenAsync()
     {
-        if (_script is null || _self is null || _phase != Phase.Closed)
+        _asked = true;
+        if (_script is null)
+            await LoadScriptAsync();
+        if (_script is null || _self is null)
+        {
+            _phase = Phase.Unavailable;
+            _focusClose = true;
+            StateHasChanged();
+            return;
+        }
+        if (_phase == Phase.Unavailable)
+        {
+            // Rendered at once: the script shows a modal dialog only when it is not open already.
+            CloseUnavailable();
+            StateHasChanged();
+        }
+        if (_phase != Phase.Closed)
             return;
         _reportId = Guid.NewGuid();
         _draftId = _reportId.ToString("N");
@@ -120,6 +177,8 @@ public partial class LyraBugReportDialog
                 await AbandonAsync();
         }
     }
+
+    private void CloseUnavailable() => _phase = Phase.Closed;
 
     private async Task AbandonAsync()
     {
@@ -325,9 +384,14 @@ public partial class LyraBugReportDialog
         GC.SuppressFinalize(this);
     }
 
+    private static readonly Action<ILogger, string, string, Exception?> ScriptUnavailable = LoggerMessage.Define<string, string>(
+        LogLevel.Warning, new EventId(1, nameof(ScriptUnavailable)),
+        "The bug report script {Path} did not load or start, bugs cannot be reported from this page: {Reason}");
+
     private enum Phase
     {
         Closed,
+        Unavailable,
         Capturing,
         Editing,
         Sending,

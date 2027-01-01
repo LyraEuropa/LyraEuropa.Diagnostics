@@ -102,8 +102,9 @@ as escaped JSON does. The result keeps the text as written around what goes (`{\
 What this reading leaves as written (an escaped `&`, `?`, `=`, `:`, `@` or space, JSON escaped three times or
 more) is read by the second pass below, which decodes every encoding of a word.
 A shared list of cases (`tests/LyraEuropa.Diagnostics.Tests/redaction-cases.json`) is executed by the .NET tests
-against the server's rules, and by `node tests/redaction-cases.mjs` (no dependency, run by `ylaunch.ps1` and CI)
-against the browser's `redact()` and `cut()` as they ship:
+against the server's rules, and by `node tests/redaction-cases.mjs` (no dependency, run by `scripts/browser-tests.ps1` and CI)
+against the browser's `redact()` and `cut()` as they ship. The files write the lines of their made-up private keys
+`<<BEGIN ...>>` and `<<END ...>>`; both runners put the dashes back before they read them:
 
 1. The base64 payload of a `data:` address (an image, a file) is replaced whole, the media type stays
    (`data:image/png;base64,[redacted]`).
@@ -245,6 +246,44 @@ in two cases, where the application must mark the field `data-lyra-sensitive`: a
 another, new text field, and a field hidden by a class of one of its parents, then shown by code alone, without the user
 having used the field or pressed anything in between.
 
+Nothing in the copy runs. No node of the page is cloned: each element of the copy, those of a same-origin iframe and of an
+open shadow root included, is a new one of a known list, with the attributes that draw it and never an event handler, and
+belongs to a document that no window shows, where no script, custom element or animation starts and nothing loads. An
+SVG `use` draws an icon of the page, or of an SVG file served by the application's own origin: the script copies its
+shapes, one by one, and never inserts the file in the page. The images and the fonts are requested again to be put in the
+picture, from the browser's cache when it keeps them, but only those that the page, or the iframe that shows them, loads
+under its own Content-Security-Policy:
+
+- an image is judged by its address: the one the page shows in that very element, or one that the page's own loader has
+  just loaded;
+- a font is taken only for a face the page has loaded (its family, style, weight, stretch and `unicode-range`), and each
+  source of its `src` is loaded alone, in order, by the page's own loader: the first that loads is the one requested for the
+  picture. Another weight, another range or another source of the same family is not requested because of it.
+
+What the policy blocks is refused by the browser before any request leaves. The browser may then report it as it did for the
+page itself (a `securitypolicyviolation` event, the policy's report address): a blocked image named by a style, or a blocked
+source written before the one that loads. A face the page has not loaded is not tried, so it is not reported. One limit:
+when a server lets nothing be kept in the cache and answers the second request with a redirect that the first one did not
+have, the browser follows it under the policy's `connect-src`.
+
+So some elements differ from the page or are missing from the picture:
+
+- an address of another kind (`data:`, `blob:`, another origin, also through a redirect) is not loaded; browsers do not
+  draw it either;
+- of an icon drawn by a `use`, HTML content (`foreignObject`), animations, links, images other than `data:image/` and
+  the `<style>` of its file are left out: an icon coloured by that style is drawn in black. Attributes such as `fill`,
+  `currentColor` and gradients are kept;
+- a file that does not answer within five seconds or is not well-formed XML is left out, and so are the icons past
+  50,000 elements drawn in all; the browser's console says so;
+- an SVG animation is left out: a shape it moves is drawn where it is written;
+- the content of a closed shadow root, which no script can read, is missing, and so is what an `object` or an `embed`
+  shows;
+- a video of another origin comes out as its poster or empty, unless the page loads it with `crossorigin`;
+- a font declared by a style sheet of another origin, or only inside an iframe, is replaced by another one;
+- a font, or an image other than the one an `<img>` shows, that takes more than five seconds to load again is left out,
+  the check by the page's loader and the request together; the image of an `<img>` after thirty seconds;
+- where the Content-Security-Policy holds `require-trusted-types-for`, the icons of SVG files are left out.
+
 Limits: only the application's page (not other windows nor the browser's own UI); cross-origin iframes and images
 served without CORS come out empty; a WebGL canvas may come out blank; the image is scaled down to at most 2560 px wide
 and 16 megapixels. When the capture fails, the dialog says so and the report goes without a screenshot, never with an
@@ -267,6 +306,13 @@ a sentence that does not fit is not added, the dictation stops and says so.
 Sending stops the dictation and waits for its last words, two seconds at most, so what the dialog shows is what is
 sent; words that come later are dropped, and so are the words of a report cancelled meanwhile. A report whose description
 is empty and whose transcript is not is stored with the transcript as its description.
+
+### When the script does not load
+
+The dialog needs its script, a static web asset of the package. When the browser cannot load or start it (a lost network, a
+proxy, a page older than the last deployment), a warning is logged with the browser's reason, and "Report a bug" tries once
+more, then opens a plain dialog that says that a bug cannot be reported from this page, with a Close button. A click made while
+the script is still loading waits for it. The dialog needs an `ILogger<LyraBugReportDialog>` from the application's services.
 
 ### Cancelling and slow browsers
 
@@ -305,9 +351,10 @@ several schemes and no default one); a signed-in user the policy refuses gets
 signed-in user. The browser does not follow redirects either (`redirect: 'manual'`, a redirect reads as 401), and announces a
 report as saved only when the server's JSON answer carries its id. The dialog tells a user who is not signed in (401)
 to sign in, and when the screenshot alone is too large (413) it sends the report again without it and says so: the
-report is never lost to the screenshot's size. `node tests/bug-report-client.mjs` (run by `ylaunch.ps1` and CI) runs
+report is never lost to the screenshot's size. `node tests/bug-report-client.mjs` (run by `scripts/browser-tests.ps1` and CI) runs
 the browser module as it ships against a local HTTP server for these answers, the screenshot's mask and the cancelling
-of a send.
+of a send. `node tests/bug-report-browser.mjs`, run by the same script, takes the screenshot in a real browser: no
+script runs because of it, and the icons are on it.
 
 ## Central collector (optional)
 

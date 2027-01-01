@@ -15,6 +15,10 @@
                     <a href="logs">Logs</a>
                     <a href="bugs">Bugs</a>
                 </AuthorizeView>
+                <AuthorizeView Roles="Admin" Context="assistant">
+                    <a href="remote-assistance/view" target="_blank" rel="noopener">Assist a user</a>
+                </AuthorizeView>
+                <button type="button" data-lyra-remote-assistance-start>Get an assistance code</button>
                 <LyraBugReportMenuItem OnOpening="CloseMenu" />
                 <form method="post" action="signout"><button type="submit">Sign out</button></form>
             </nav>

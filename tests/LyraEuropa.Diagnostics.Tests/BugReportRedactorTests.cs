@@ -39,8 +39,7 @@ public sealed class BugReportRedactorTests
     public static TheoryData<string, string> SharedCases()
     {
         var cases = new TheoryData<string, string>();
-        var path = Path.Combine(AppContext.BaseDirectory, "redaction-cases.json");
-        foreach (var item in JsonNode.Parse(File.ReadAllText(path))!.AsArray())
+        foreach (var item in RedactionSamples.Read("redaction-cases.json"))
             cases.Add(item!["text"]!.GetValue<string>(), item["expected"]!.GetValue<string>());
         return cases;
     }
